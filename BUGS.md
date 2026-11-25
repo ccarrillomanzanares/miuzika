@@ -272,3 +272,18 @@ from this list on request; the export still renders a second time when the first
   FIXED: the box is never modal; over a modal window it sits inside that window while open and is put back when
   the window repaints. Measured headless: with the box open over Stable Audio's form, the form scrolled, a field of
   it took typing and kept the box and its text through the repaint, and the note was saved.
+
+## Found 24-Nov
+
+- **53. A private module's window said "Unexpected token '<', "<!doctype "… is not valid JSON"** (seen in the app,
+  24-Nov, on opening it). Cause: the app's server had restarted when `server/api.ts` was changed, before the module's
+  server half existed; that half is loaded once at start, and nothing watched it. Its routes did not exist, so a GET
+  fell through to the page (index.html, status 200) and the window read the page as JSON. A check made after the
+  change only read the status (200) and took it for the route answering. Also: the half was imported by Node, which
+  caches modules, so even a restart in the same process would have kept an old copy. FIXED: each server half is
+  loaded fresh with Vite's `runnerImport`, all of `server/` is watched, and a change under `server/privado/` (tests
+  aside) or to any file a module loaded restarts the server; the window says "the server's half of this module is not
+  loaded… restart npm run dev" when a route answers with the page. Measured on a throwaway server: before the module
+  existed its route gave the page; created after start, the server restarted by itself and the route answered; its
+  dependency changed, the route gave the new value; a test file added restarted nothing. The app's server answered
+  the route with JSON after the change, in the same process.

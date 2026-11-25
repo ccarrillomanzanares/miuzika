@@ -10,7 +10,9 @@
  *   gpu-barra         the rented GPU's cost and Off button, with every module closed
  *   ajustes           Settings: the accounts the app rents from
  *   nota              the Note box: an impression of the moment, saved with what the app was showing
+ *   valoraciones      ratings of takes: the mark on an audio track's head, and the Takes window
  *   modulos/          what generates material: each one only reads the project and hands in audio
+ *   privado/          modules kept outside git, if any (see `ModuloPrivado`)
  */
 
 import type { Project } from "../../src/core/types.ts";
@@ -19,12 +21,13 @@ import { carpetaDeProyecto, createProject, projectStats } from "../../src/core/p
 import { applyOps, type Op } from "../../src/core/ops.ts";
 import { audioAssets, liberarAssetsNoUsados, sincronizarDuraciones } from "./audio-store.ts";
 import { BarraGpu } from "./gpu-barra.ts";
-import { crearAnfitrion } from "./modulos/anfitrion.ts";
+import { crearAnfitrion, type CrearModuloPrivado } from "./modulos/anfitrion.ts";
 import { VentanaAceStep } from "./modulos/ace-step/ventana.ts";
 import { VentanaMulaCover } from "./modulos/mulacover/ventana.ts";
 import { VentanaDemucs } from "./modulos/demucs/ventana.ts";
 import { VentanaStableAudio } from "./modulos/stableaudio/ventana.ts";
 import { VentanaStrudel } from "./modulos/strudel/ventana.ts";
+import { VentanaAnalisis } from "./modulos/analisis/ventana.ts";
 import { SelectorInstrumento } from "./selector-instrumento.ts";
 import { PanelEfectos } from "./panel-efectos.ts";
 import { mostrarAviso } from "./aviso-unico.ts";
@@ -35,6 +38,7 @@ import { etiquetaInstrumento } from "../../src/core/instrumentos.ts";
 import { VentanaAjustes } from "./ajustes.ts";
 import { crearAvisos } from "./avisos.ts";
 import { crearNota } from "./nota.ts";
+import { Valoraciones } from "./valoraciones.ts";
 import { crearDetectorDoble } from "./doble-pulsacion.ts";
 import { vigilarVersion } from "./build.ts";
 import { initDialogoProyectos } from "./dialogo-proyectos.ts";
@@ -116,6 +120,8 @@ function pintarBotones(): void {
 let panelPad: PanelPad | null = null;
 /** The effects panel (created further down too): told when the project changes under the chain it shows. */
 let panelEfectos: PanelEfectos | null = null;
+/** The ratings of takes (created further down): told when the open project is another one. */
+let valoraciones: Valoraciones | null = null;
 
 // The Note box (F2). Created before the Pad and the piano roll exist: its keys have to be listened for before theirs.
 crearNota({
@@ -161,6 +167,7 @@ const sesion = new Sesion(avisos, {
     sincronizarDuraciones(next);
     // Changing project must not leave the previous project's WAVs occupying RAM.
     liberarAssetsNoUsados(next);
+    valoraciones?.proyectoCambiado(next);
     timeline.setProject(next ?? createProject({ name: "Untitled", bpm: 100, lengthBars: 16 }));
     pintarCancion(next);
     panelEfectos?.proyectoCambiado();
@@ -218,7 +225,24 @@ const modulos: Record<string, { abrir(): Promise<void> }> = {
   demucs: new VentanaDemucs(anfitrion, gpu),
   stableaudio: new VentanaStableAudio(anfitrion, gpu),
   strudel: new VentanaStrudel(anfitrion),
+  analisis: new VentanaAnalisis(anfitrion, gpu),
 };
+// Modules kept outside git (see `ModuloPrivado`): each one found adds its own button to the Modules menu.
+const privados = import.meta.glob<{ crearModulo: CrearModuloPrivado }>("./privado/*/ventana.ts", { eager: true });
+for (const [ruta, m] of Object.entries(privados)) {
+  try {
+    const modulo = m.crearModulo({ anfitrion, gpu });
+    modulos[modulo.id] = modulo;
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.dataset.modulo = modulo.id;
+    boton.title = modulo.titulo;
+    boton.textContent = modulo.etiqueta;
+    document.querySelector("#modulos .modulos-lista")?.append(boton);
+  } catch (error) {
+    avisos.error(`${ruta} did not load: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 $("modulos").addEventListener("click", (event) => {
   const id = (event.target as HTMLElement).dataset.modulo;
@@ -323,6 +347,13 @@ panelEfectos = new PanelEfectos({
   fueraDelMotor: (track) => track.clips.some((clip) => clip.audio !== undefined && audioAssets.get(clip.audio.assetId)?.streaming === true),
 });
 timeline.onEditEffects = (trackId) => panelEfectos?.abrir(trackId);
+
+// Ratings of takes (25-Nov): the mark on an audio track's head, and the Takes window.
+valoraciones = new Valoraciones({ sesion, avisos, repintarCabeceras: () => timeline.refresh() });
+timeline.marcaDePista = (project, track) => valoraciones?.marca(project, track) ?? "";
+timeline.onRate = (trackId, ancla) => valoraciones?.abrirDePista(trackId, ancla);
+$("tomas").addEventListener("click", () => void valoraciones?.abrirTomas());
+valoraciones.proyectoCambiado(sesion.project);
 
 // To MIDI (8-Nov): the selected audio track's notes as a new MIDI track, with Basic Pitch on this machine.
 const ventanaAMidi = new VentanaAMidi({

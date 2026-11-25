@@ -21,6 +21,93 @@ measured and heard: the verdicts.
 - **A project cannot be longer than 512 bars**: a file longer than that at the project's tempo (17 minutes at 120 BPM) is refused
   on import with "lengthBars: Integer between 1 and 512".
 
+**25-Nov: the first style adapter (goth-1, trained 24-Nov on the branch `claude/adaptador-estilo-4ccc00`), heard: FAIL.**
+The 23 tracks of `adaptador-goth-1` were heard and rated one by one (the first use of the ratings: 23 files, both axes and
+a reason each). **The adapter changed nothing the ear could rate:** in the 6 lego pairs and the 2 song-a pairs, the take
+with the adapter got the same rating as the take without it, for the same reason. Of those 8 pairs, 5 FAIL on both axes
+(sounds very bad; bass and drums takes 3 are a guitar, not the instrument asked, with and without the adapter, which
+agrees with the measurement of 24-Nov) and 3 So-so (drums 2: a cricket-like noise in both; song-a: almost only a
+synthesizer). song-b (the 1.7B LM, not a controlled comparison): all So-so on what was asked; one take with the adapter is
+liked though it does not sound good, the other three are not; the only take PASS on both axes is a plain repeat WITHOUT the
+adapter (the harmony between the instruments, with a finish that still sounds bad). The lego source itself: So-so, closer
+to a lick on a harpsichord than to a guitar riff. Overall, heard: none sounds good, some very bad, one barely saved. What
+fails is the sound of the takes, with or without the adapter; the adapter did not move it.
+
+**25-Nov: `npm run valoraciones`, which recipe works by the ear (requested: phase B of the ratings plan).** Reads the
+archive of rated takes and prints, for each module → model → task: the counts on each axis (PASS / So-so / FAIL / not
+rated) with their N; the same for each value of every setting that took more than one value there, and for the take's
+place in its run; the same per text when there was more than one; the mean of the Analyze scores per level of "I like
+it", with its N; and the reasons as written. Counts, never a "best". `-- --leidas` marks the ratings read, as with the
+notes; `CLAUDE.md` orders both at the start of a session. A take whose lineage forbids training is not in the archive,
+so it is not in the report. 7 unit tests.
+On what there is (23 takes, one project, so hints and nothing more): lego, 12 takes, 10 FAIL on both axes, the same with
+and without the adapter; the 4 third takes of a run all FAIL, the 2 So-so are both second takes; bass 6 of 6 FAIL, drums
+4 of 6. text2music, 10 takes: none FAIL on what was asked; with the 1.7B LM, 2 liked PASS and 4 FAIL of 6; without it,
+4 of 4 So-so.
+
+**25-Nov: the Analyze module (requested: a module that evaluates the music, with the two tools tried that day, whether
+or not their scores turn out to be worth anything).** Modules → Analyze. Fixed code on a server of the user's own, reached by ssh
+(Essentia's Python build has no Windows package): **Essentia** for tempo, key and the top labels of its Discogs genre,
+mood, instrument and voice classifiers, and **Meta's Audiobox Aesthetics** for four scores from 1 to 10 (production
+quality, enjoyment, usefulness, complexity). The window names the server once (an ssh name and a folder, kept in
+`.miuzika/proveedores.json`: the repository names no machine), lists the project's audio with what is known of each, and
+analyses the ticked WAV or FLAC files: each goes up named by its hash, the two tools run, the result is stored in the
+project's `analisis.json` and in the take's record of the archive, and the uploaded audio is removed from the server.
+The tools are in `workspace/herramientas/analisis/` with `instalar.sh`; they travel with every run. No language model;
+the same file gives the same result. It informs and decides nothing.
+What it was seen to be worth, on the 23 rated takes of `adaptador-goth-1`: tempo right on 23 of 23; key E minor on 11,
+its relative major on 5; genre right in broad strokes (Goth Rock first on 3 of the 6 takes asked as such); "synthesizer"
+first on all 23, with electric guitar at 0.44-0.45 on the two bass takes heard as a guitar against 0.21-0.25 on the
+others; mood weak. The scores put the takes heard as very bad at the bottom (the three lowest enjoyment scores are among
+them) and did NOT follow the ear inside the songs: a take liked FAIL scored second highest, and takes whose finish was
+heard as bad got 7.4-8.0 in production quality. Not tried on music the user likes: there was none to try.
+Measured on the test server with temporary settings: a host that is an ssh option refused; two files (one with spaces and
+parentheses in its name) analysed in 30 s with the values of the run by hand; nothing left on the server; the window
+headless (the table, the steps, a rerun of one file in 17 s); 5 unit tests. Licences read: Essentia's models are
+non-commercial (its pages name both BY-NC-SA and BY-NC-ND 4.0), Audiobox Aesthetics is CC BY 4.0.
+
+**25-Nov: whole songs are rated and kept like takes (requested).** The files exported to `salida/` are listed in Takes
+and in Analyze with a ♪, can be rated there, and go to the archive marked as songs. Measured: unit tests, and headless a
+song rated in Takes reached the archive as a song with its copy and its analysis.
+
+**25-Nov: the archive of rated takes (requested: ratings stored so they can serve trainings and models later; found when
+the first rated project was about to be deleted with its ratings inside).** `workspace/valoraciones/`, outside every
+project and ignored by git. One record per take, written when it is rated: `fichas/<sha256 of the audio>.json` with the
+rating in force and its history, where the file was, what its lineage says and the lineage file whole, its licence, and
+the lineage's own `training` key when it sets one. The audio (decided): a take liked PASS or So-so is copied byte for
+byte to `audio/<sha256>.<ext>` (the good ones are kept; a So-so can be cooked again); a take liked FAIL keeps its record
+only. A copy is removed again only while the take's own file is still in its project. The same audio rated in two
+projects is one record. A failure of the archive is said in the Log and never undoes the rating in the project.
+A take whose lineage says `training: "forbidden"` never enters the archive (decided): its rating stays in its project.
+Measured: 6 unit tests; the 23 ratings of `adaptador-goth-1`, given before the archive existed, went in as 23 records,
+9 with audio (152 MB), licence MIT on the 22 generated ones and none on the imported source. Nothing reads the archive yet.
+
+**25-Nov: ratings of takes (requested: rate songs so the ratings can be used later; two axes, decided).** A rating names
+one audio file and says two things apart: whether it **did what was asked** and whether it is **liked**, each PASS / So-so /
+FAIL, with a line of why. On the head of an audio track, a mark (✓ ♥, each in the colour of its level) opens a small panel;
+a click on a level saves at once (two clicks to rate), Enter saves the why, and Space still plays with the panel open.
+Stored beside the lineage, never in it: `proyectos/<p>/valoraciones.jsonl`, one line per rating; the last line of a file
+rules and the earlier ones stay as history. **Takes** (header) lists every audio file of the project (at first outside `salida/`) with
+its rating, what made it (module, model, task, seed and text, read from any lineage in `generado/`), length, size and the
+tracks that play it; a filter by rating; **Delete from disk…** asks first, cannot tick a file a track still plays, and
+clears the undo history. A deleted take keeps its rating and its lineage. Nothing reads the ratings yet: no module, no
+default and no file changes because of one.
+Measured on the test server, headless, on a test project: marks on the 2 audio heads and none on the MIDI one; a rating
+saved in two clicks; marks back after a reload; the Takes rows with lineage from both lineage shapes; the FAIL filter;
+Cancel deleted nothing; Delete removed the one unused file and its entry in the project and left the used ones. Two faults
+seen there and fixed before use: Esc did not close the panel after a click on a level (and with Takes open it closed the
+window too), and the mark among the head's buttons squeezed the track's name to six letters (it sits on the "audio" line
+now). 11 new unit tests (the format, the disk, Duplicate carrying the ratings). **Not used by ear yet.**
+
+**24-Nov: modules kept outside git (requested: a module tied to a personal account, in the app but never in the
+repository).** `web/src/privado/<name>/ventana.ts` exporting `crearModulo` (a `ModuloPrivado`, `web/src/modulos/anfitrion.ts`)
+adds its own button to Modules; `server/privado/<name>/servidor.ts` exporting `rutas` is loaded by the API plugin at start.
+Both folders are listed in `.git/info/exclude`, not `.gitignore`, so the repository shows no trace of them; a clean clone
+has none and nothing changes. The server half is loaded fresh through Vite's `runnerImport`, and a change to it restarts
+the server by itself (bug 53: at first it was not watched, and the app's server had no routes for the module).
+Measured on the test server: the menu gained the module's button, its routes answered, `git status` showed only the
+three files of the hook, 271 unit tests green (the private module's own included, locally).
+
 **15-Nov: the Note box (requested: a way to leave an impression at the moment, for any feature, that reaches the next
 session and never reaches git).** "Note" in the status bar or F2 from anywhere: a line of text and, optionally, PASS / So-so /
 FAIL; Enter saves, Esc closes and keeps the text. Saved with what the app was showing when the box opened: project, bar,

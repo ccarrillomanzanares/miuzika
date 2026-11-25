@@ -12,6 +12,11 @@ they say, write what follows from them in `ESTADO.md` as verdicts ("heard: PASS/
 words), and only then mark them with `npm run notas -- --leidas`. No word about notes at the start of a session means this
 step was skipped.
 
+Then run `npm run valoraciones`: the takes and songs the user rated in the app (two axes: did what was asked, liked), counted by
+module, model, task and each setting, with the reasons as written (`workspace/valoraciones/`, outside git: their words stay
+there). The ratings are verdicts by ear: write what follows from the new ones in `ESTADO.md` (never the literal words), and only
+then mark them with `npm run valoraciones -- --leidas`. It gives counts with their N, never a "best": do not draw one from few takes.
+
 ## How to work with the user
 
 - They think one thing at a time and say when they want to think: **do not assume a decision**. "No lo sé" means
@@ -38,6 +43,7 @@ step was skipped.
 
 ```
 npm run dev            # localhost:5180. The user runs it from their own terminal
+npm run valoraciones   # which recipe works by the ear: the archive of rated takes, counted
 npm run typecheck      # tsc --noEmit
 npm run test:unit      # node --test for src/, web/, server/
 npm test               # + openDAW contract (check.ts)
@@ -59,6 +65,8 @@ importing anything that is not a PCM WAV) and the GeneralUser GS `.sf2` in `work
 - `src/modulos/`, `web/src/modulos/` — what generates material: ACE-Step, Stable Audio, MuLaCover, Demucs (GPU), Strudel
   (browser). A module reads the project and hands in audio or MIDI through `anfitrion.ts`; shared window pieces in
   `comun.ts`; nothing specific to a model lives outside its folder. Text is sent byte for byte.
+- `web/src/privado/`, `server/privado/` — modules kept outside git (`.git/info/exclude`, see `ModuloPrivado` in
+  `anfitrion.ts`). They exist only on this machine: never add them to a commit or name what they are in the repo.
 - `web/src/pad.ts`, `server/api/pad.ts`, `workspace/herramientas/touchpad/` — the Pad: touchpad (Windows Precision
   Touchpad capture) and keyboard as instruments, with loop recording.
 - `web/src/panel-efectos.ts`, `src/core/efectos.ts` — the effects of a track: the chain and one slider per parameter, drawn from
@@ -68,6 +76,15 @@ importing anything that is not a PCM WAV) and the GeneralUser GS `.sf2` in `work
 - `web/src/nota.ts`, `server/api/notas.ts`, `server/notas.ts`, `scripts/notas.ts` — the Note box: an impression of the moment with its
   context (project, bar, selected tracks, the open windows and their fields, the chain of the open effects panel). Password
   fields are never read. `MIUZIKA_NOTAS=<file>` points a test server elsewhere, so a test never writes among the real notes.
+- `web/src/valoraciones.ts`, `server/api/valoraciones.ts`, `server/valoraciones.ts`, `src/core/valoraciones.ts` — ratings of takes: two
+  axes (did what was asked, liked) per audio file, in `proyectos/<p>/valoraciones.jsonl` beside the lineage, never in it. The mark on
+  an audio track's head, and the Takes window (every audio file with its rating and lineage; delete with a question).
+  `server/valoraciones-archivo.ts` — the archive outside the projects, `workspace/valoraciones/` (git-ignored): one record per rated
+  take by the hash of its audio, with its lineage and licence, and a copy of the audio when it is liked PASS or So-so.
+  `MIUZIKA_ARCHIVO=<folder>` points a test server elsewhere, so a test never writes among the real records.
+- `web/src/modulos/analisis/`, `server/api/analisis.ts`, `src/modulos/analisis/`, `workspace/herramientas/analisis/` — Analyze: Essentia
+  and Audiobox Aesthetics on a server reached by ssh (host kept in `.miuzika/proveedores.json`, never in the repo), results in the
+  project's `analisis.json` and the archive record. Describes and flags; decides nothing.
 - `web/src/ajustes.ts`, `server/api/ajustes.ts`, `server/config-proveedores.ts`, `src/core/proveedores-gpu.ts` — Settings: provider accounts, keys never
   back to the browser. `MIUZIKA_PROVEEDORES=<file>` points a test server elsewhere, so a test never touches the real keys.
 - `server/` — the API as a Vite plugin: projects, audio, peaks, MIDI, GM SoundFont, GPU, Pad. It carries requests and decides nothing.
@@ -90,5 +107,7 @@ never with a wildcard. To measure sound, tap what connects to the AudioContext d
 - `npm install` needs the lockfile: without it, duplicate `@opendaw` packages break the types.
 - Do not link `node_modules` with a junction into a git worktree: `git worktree remove` deletes through it.
 - `<button>.click()` from a script does not start openDAW (not a user gesture): use real clicks.
+- A GET to a route that does not exist answers **200 with the app's page** (Vite's fallback): to check that a route
+  is up, read its content type or body, never only the status (bug 53).
 - Windows: a long inline shell command can fail with ENAMETOOLONG; write files with the Write tool.
 - `node --test` runs TypeScript in strip-only mode: no parameter properties (`constructor(private x)`) in code a test imports.

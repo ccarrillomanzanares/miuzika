@@ -15,6 +15,7 @@ import { pistasDesdeMidi } from "../importar-midi.ts";
 import type { Avisos } from "../avisos.ts";
 import type { FuenteRenderizada, OpcionesFuente } from "../exportar.ts";
 import type { Sesion } from "../sesion.ts";
+import type { BarraGpu } from "../gpu-barra.ts";
 
 export interface EntregaAudio {
   /** The project folder the files are in. */
@@ -60,6 +61,20 @@ export interface Anfitrion {
   /** Settings, for a module that finds the GPU not configured. Resolves when it closes. */
   abrirAjustes(): Promise<void>;
 }
+
+/**
+ * A module kept outside git: `web/src/privado/<name>/ventana.ts` exporting `crearModulo`, with its routes in
+ * `server/privado/<name>/servidor.ts` exporting `rutas`. Requested 24-Nov: a module tied to a personal account that the
+ * public repository does not carry. Both folders are excluded locally (.git/info/exclude); a clean clone has none.
+ */
+export interface ModuloPrivado {
+  /** The key in the Modules menu. */
+  id: string;
+  etiqueta: string;
+  titulo: string;
+  abrir(): Promise<void>;
+}
+export type CrearModuloPrivado = (d: { anfitrion: Anfitrion; gpu: BarraGpu }) => ModuloPrivado;
 
 export function crearAnfitrion(d: {
   sesion: Sesion;

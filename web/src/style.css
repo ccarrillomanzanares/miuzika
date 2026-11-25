@@ -1381,3 +1381,175 @@ small.ace-pasado {
   display: block;
   color: var(--muted);
 }
+
+/* ── Ratings of takes ─────────────────────────────────────────────────────── */
+
+/* The mark: ✓ did what was asked, ♥ liked, each in the colour of its level. */
+.val {
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.val i {
+  font-style: normal;
+}
+.val .v-nada {
+  color: var(--muted);
+  opacity: 0.45;
+}
+.val .v-pass,
+.valorar button.v-pass.active {
+  color: #7bd88f;
+}
+.val .v-so-so,
+.valorar button.v-so-so.active {
+  color: #e5c07b;
+}
+.val .v-fail,
+.valorar button.v-fail.active {
+  color: var(--accent);
+}
+.val.con {
+  border-color: var(--muted);
+}
+
+/* Not a dialog: Space keeps playing while it is open. Above the piano roll's overlay and the Note box. */
+.valorar {
+  position: fixed;
+  z-index: 70;
+  width: 300px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 16px 48px #0009;
+}
+.valorar-fichero + .valorar-fichero {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.valorar-fichero small {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.valorar-eje {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.valorar-eje span {
+  flex: 1;
+}
+.valorar-eje button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.valorar-eje button.active {
+  border-color: currentColor;
+}
+.valorar input[type="text"] {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dialogo.tomas {
+  width: min(1100px, 94vw);
+  max-width: none;
+}
+.tomas-acciones {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.tomas-acciones .spacer {
+  flex: 1;
+}
+.tomas-lista {
+  max-height: 60vh;
+  overflow: auto;
+}
+.tomas-lista table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.tomas-lista th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: normal;
+  text-align: left;
+}
+.tomas-lista th,
+.tomas-lista td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap;
+}
+.tomas-lista td.num {
+  text-align: right;
+  font-family: ui-monospace, monospace;
+}
+.tomas-lista .tomas-texto,
+.tomas-lista .tomas-porque {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+/* On the head it sits on the "audio" line: among the buttons it squeezed the track's name (seen headless). */
+.track-meta .val {
+  height: 15px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+/* ── Analyze module ───────────────────────────────────────────────────────── */
+.dialogo.analisis {
+  width: min(1150px, 94vw);
+  max-width: none;
+}
+.analisis .tomas-lista {
+  max-height: 44vh;
+  margin: 8px 0;
+}
+.analisis input[name="host"] {
+  width: 260px;
+}
+.analisis input[name="carpeta"] {
+  width: 180px;
+}
+.analisis-sin {
+  color: var(--muted);
+}
+.analisis-fallo {
+  color: var(--accent);
+}
+.analisis-paso {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}

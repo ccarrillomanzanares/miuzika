@@ -110,6 +110,9 @@ export class TimelineView {
   /** The instrument line of a MIDI track head was clicked (8-Nov: the instrument picker). */
   onEditInstrument: (trackId: string) => void = () => {};
   onEditEffects: (trackId: string) => void = () => {};
+  /** The rating mark of an audio track's head (web/src/valoraciones.ts): its HTML, and the click on it. */
+  marcaDePista: (project: Project, track: Project["tracks"][number]) => string = () => "";
+  onRate: (trackId: string, ancla: HTMLElement) => void = () => {};
   onSelectionChange: (trackIds: string[]) => void = () => {};
   onEditClip: (trackId: string, clipId: string) => void = () => {};
   onClipSelectionChange: (clipIds: string[]) => void = () => {};
@@ -254,6 +257,11 @@ export class TimelineView {
       }
       if (element.closest("[data-efectos]")) {
         this.onEditEffects(trackId);
+        return;
+      }
+      const marca = element.closest<HTMLElement>("[data-valorar]");
+      if (marca) {
+        this.onRate(trackId, marca);
         return;
       }
       if (!this.project) return;
@@ -558,7 +566,7 @@ export class TimelineView {
             <small>${
               track.kind === "midi"
                 ? `<button type="button" class="instrumento" data-instrumento title="Change the instrument">${escapeHtml(etiquetaInstrumento(track.instrument))} ▾</button> · ${notes} n`
-                : `audio`
+                : `audio ${this.marcaDePista(this.project!, track)}`
             }</small>
           </span>
           <span class="track-buttons">
