@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { duplicarProyecto } from "./proyectos-disco.ts";
-import { anotarValoracion, leerValoraciones, segundosDeWav, tomasEnDisco } from "./valoraciones.ts";
+import { anotarValoracion, leerValoraciones, mismoAudio, segundosDeWav, tomasEnDisco } from "./valoraciones.ts";
 
 /** A PCM WAV, 16-bit mono at 8 kHz, with an optional chunk before its data (as a take with a LIST chunk has). */
 function wav(segundos: number, antes?: { id: string; bytes: number }): Buffer {
@@ -61,12 +61,48 @@ test("a rating is appended, the last one rules, and a file that is not there is 
   const { raiz, carpeta } = proyecto();
   try {
     assert.deepEqual(leerValoraciones(carpeta), {});
-    assert.deepEqual(anotarValoracion(carpeta, V("generado/toma-1.wav", "pass", null)), { ok: true });
-    assert.deepEqual(anotarValoracion(carpeta, V("generado/toma-1.wav", "pass", "fail")), { ok: true });
+    const primera = anotarValoracion(carpeta, V("generado/toma-1.wav", "pass", null));
+    assert.ok("ok" in primera && /^[0-9a-f]{64}$/.test(primera.valoracion.hash ?? ""), "the line carries the hash of its audio");
+    assert.ok("ok" in anotarValoracion(carpeta, V("generado/toma-1.wav", "pass", "fail")));
     assert.ok("error" in anotarValoracion(carpeta, V("generado/nope.wav", "pass", null)));
     assert.ok("error" in anotarValoracion(carpeta, V("generado", "pass", null)));
     assert.equal(readFileSync(join(carpeta, "valoraciones.jsonl"), "utf8").trim().split("\n").length, 2);
     assert.equal(leerValoraciones(carpeta)["generado/toma-1.wav"]!.gusta, "fail");
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+test("bug 54: a song exported again does not keep the rating of the render before it; a deleted take keeps its own", () => {
+  const { raiz, carpeta } = proyecto();
+  try {
+    const hace = (ms: number): string => new Date(Date.now() - ms).toISOString();
+    // Rated a minute ago, so the files below were written before their ratings, as in use.
+    const antes = new Date(Date.now() - 120_000);
+    for (const f of ["salida/mezcla.wav", "generado/toma-1.wav"]) utimesSync(join(carpeta, f), antes, antes);
+    anotarValoracion(carpeta, { ...V("salida/mezcla.wav", "pass", "pass"), t: hace(60_000) });
+    anotarValoracion(carpeta, { ...V("generado/toma-1.wav", "fail", "fail"), t: hace(60_000) });
+    assert.equal(leerValoraciones(carpeta)["salida/mezcla.wav"]!.gusta, "pass");
+    // The export writes over the same name with other audio.
+    writeFileSync(join(carpeta, "salida/mezcla.wav"), wav(4));
+    rmSync(join(carpeta, "generado/toma-1.wav"));
+    const ahora = leerValoraciones(carpeta);
+    assert.equal(ahora["salida/mezcla.wav"], undefined, "the new render is not rated");
+    assert.equal(ahora["generado/toma-1.wav"]!.gusta, "fail", "a take deleted from disk still counts");
+    assert.equal(mismoAudio(carpeta, "salida/mezcla.wav", undefined, hace(60_000)), true, "a line with no hash is kept as it was");
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+test("bug 68: a ratings file without its last line break loses no rating", () => {
+  const { raiz, carpeta } = proyecto();
+  try {
+    anotarValoracion(carpeta, V("generado/toma-1.wav", "pass", null));
+    const fichero = join(carpeta, "valoraciones.jsonl");
+    writeFileSync(fichero, readFileSync(fichero, "utf8").trimEnd());
+    anotarValoracion(carpeta, V("generado/toma-2.wav", null, "fail"));
+    assert.deepEqual(Object.keys(leerValoraciones(carpeta)).sort(), ["generado/toma-1.wav", "generado/toma-2.wav"]);
   } finally {
     rmSync(raiz, { recursive: true, force: true });
   }

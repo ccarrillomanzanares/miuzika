@@ -171,9 +171,10 @@ export class Valoraciones {
       if (el.dataset.cerrar !== undefined) return this.cerrarPanel();
       const { fichero, eje, nivel } = el.dataset as { fichero?: string; eje?: Eje; nivel?: Nivel };
       if (!fichero || !eje || !nivel) return;
-      const actual = this.mapa[fichero];
+      // Only the axis clicked is sent; the server keeps the other as it is (bug 57: the whole rating was sent from
+      // what the page knew, and a second click made before the first save came back erased the first axis).
       // The level already set, clicked again, takes it back.
-      void this.guardar({ fichero, pidio: actual?.pidio ?? null, gusta: actual?.gusta ?? null, porque: porqueDe(fichero), [eje]: actual?.[eje] === nivel ? null : nivel }).then(pintar);
+      void this.guardar({ fichero, porque: porqueDe(fichero), [eje]: this.mapa[fichero]?.[eje] === nivel ? null : nivel }).then(pintar);
     });
     panel.addEventListener("keydown", (e) => {
       const campo = e.target as HTMLInputElement;
@@ -184,8 +185,7 @@ export class Valoraciones {
       } else if (e.key === "Enter" && campo.dataset.porque) {
         e.preventDefault();
         const fichero = campo.dataset.porque;
-        const actual = this.mapa[fichero];
-        void this.guardar({ fichero, pidio: actual?.pidio ?? null, gusta: actual?.gusta ?? null, porque: campo.value.trim() }).then((ok) => {
+        void this.guardar({ fichero, porque: campo.value.trim() }).then((ok) => {
           if (ok) this.cerrarPanel();
         });
       }
@@ -201,25 +201,32 @@ export class Valoraciones {
     this.panel = panel;
   }
 
-  /** Writes one rating. True when it was saved; a failure is said in the Log and the marks do not change. */
-  private async guardar(v: { fichero: string; pidio: Nivel | null; gusta: Nivel | null; porque: string }): Promise<boolean> {
+  /**
+   * Writes what changed of one rating: an axis left out stays as the server has it. True when it was saved; a
+   * failure is said in the Log and the marks do not change.
+   */
+  private async guardar(cambio: { fichero: string; pidio?: Nivel | null; gusta?: Nivel | null; porque: string }): Promise<boolean> {
     const slug = this.slug;
     if (!slug) return false;
     try {
-      const res = await fetch("/api/valoraciones", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, ...v }) });
-      const datos = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; valoracion?: Valoracion; archivo?: { error?: string } };
+      const res = await fetch("/api/valoraciones", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, ...cambio }) });
+      const datos = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; valoracion?: Valoracion; archivo?: { error?: string; fuera?: string } };
       if (!res.ok || !datos.ok || !datos.valoracion) throw new Error(datos.error ?? `HTTP ${res.status}`);
+      // The rating as the server wrote it, with the axis this click did not send.
+      const v = datos.valoracion;
       if (datos.archivo?.error) this.avisos.error(`The rating of ${v.fichero} is saved in the project, but NOT in the archive outside it: ${datos.archivo.error}`);
+      // A refusal is said too (bug 66: it looked like any other rating).
+      else if (datos.archivo?.fuera) this.avisos.info(`The rating of ${v.fichero} stays in this project only, not in the archive outside it: ${datos.archivo.fuera}.`);
       if (this.slug !== slug) return true;
       const vacia = v.pidio === null && v.gusta === null && v.porque === "";
       if (vacia) delete this.mapa[v.fichero];
-      else this.mapa[v.fichero] = datos.valoracion;
+      else this.mapa[v.fichero] = v;
       this.avisos.info(vacia ? `Rating of ${v.fichero} taken back.` : `Rated ${v.fichero} — did what I asked: ${dicho(v.pidio)} · I like it: ${dicho(v.gusta)}${v.porque ? ` · ${v.porque}` : ""}`);
       this.repintarCabeceras();
       if (this.ventana.open && !this.ocupada) this.pintarTomas();
       return true;
     } catch (error) {
-      this.avisos.error(`The rating of ${v.fichero} was NOT saved: ${mensajeDe(error)}`);
+      this.avisos.error(`The rating of ${cambio.fichero} was NOT saved: ${mensajeDe(error)}`);
       return false;
     }
   }

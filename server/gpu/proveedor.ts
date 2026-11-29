@@ -61,6 +61,12 @@ export interface ProveedorGpu {
   region: string;
   /** Name our instances carry: only those can be shut down from the app (the account is shared). */
   etiqueta: string;
+  /** Nothing is billed and nothing is switched on or off: a machine of the user's own. */
+  sinCoste: boolean;
+  /** The longest a run may last here, in seconds. */
+  segundosMaximos: number;
+  /** Can this script of workspace/gpu/ run here? A machine without a GPU only takes the ones written for it. */
+  admite(script: string): boolean;
   estado(): Promise<EstadoGpu>;
   /** What can be known before the first Run, so a wrong setting does not wait for a boot to show. */
   comprobar(): Promise<Comprobacion[]>;

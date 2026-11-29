@@ -39,13 +39,17 @@ export function rutasValoraciones(server: ViteDevServer, ctx: Contexto): void {
       })(req, res);
       return;
     }
-    rutaJson<{ slug?: unknown }>({ metodo: "POST", limite: 64 * 1024 }, ({ datos, responder }) => {
+    rutaJson<{ slug?: unknown; fichero?: unknown }>({ metodo: "POST", limite: 64 * 1024 }, ({ datos, responder }) => {
       const carpeta = carpetaDeSlug(carpetaTrabajo, datos.slug);
       if (!carpeta) return responder(400, SIN_PROYECTO);
-      const r = valoracionDe(datos, new Date());
+      // What the page did not send stays as the rating in force says (bug 57). Read and written in one go, with no
+      // await between: two saves of the same file cannot cross here.
+      const fichero = typeof datos.fichero === "string" ? datos.fichero : "";
+      const r = valoracionDe(datos, new Date(), leerValoraciones(carpeta)[fichero]);
       if ("error" in r) return responder(400, { ok: false, error: r.error });
       const escrita = anotarValoracion(carpeta, r.valoracion);
       if ("error" in escrita) return responder(404, { ok: false, error: escrita.error });
+      r.valoracion = escrita.valoracion;
       // The archive outside the project (server/valoraciones-archivo.ts). The rating is already written: a failure
       // here is said, and never undoes it.
       let archivo: { audio: string | null } | { fuera: string } | { error: string };

@@ -29,8 +29,12 @@ export function rutasAjustes(server: ViteDevServer, ctx: Contexto): void {
       faltan,
       proveedores: PROVEEDORES_GPU.map((p) => {
         const { variables, origen } = ajustesEfectivos(p.id, config, env);
+        const propio = gpuActual(p.id);
         return {
           id: p.id,
+          // Each provider answers for itself: one can be ready while the other still lacks a field.
+          disponible: propio.gpu !== null,
+          faltan: propio.faltan,
           nombre: p.nombre,
           ayuda: p.ayuda,
           campos: p.campos.map((c) => {
@@ -54,12 +58,12 @@ export function rutasAjustes(server: ViteDevServer, ctx: Contexto): void {
   // Answers ok:false in a 200 on purpose: a key that fails is the result of the test, not an error of the route.
   server.middlewares.use(
     "/api/ajustes/gpu/probar",
-    rutaJson({ metodo: "POST" }, async ({ req, res }) => {
+    rutaJson<{ id?: unknown }>({ metodo: "POST" }, async ({ req, res, datos }) => {
       if (otroOrigen(req)) {
         responderJson(res, 403, { error: "only from the app itself" });
         return;
       }
-      const { gpu, faltan } = gpuActual();
+      const { gpu, faltan } = gpuActual(typeof datos.id === "string" && datos.id !== "" ? datos.id : "lambda");
       if (gpu === null) {
         responderJson(res, 200, { ok: false, comprobaciones: [{ que: "Settings", ok: false, detalle: `missing: ${faltan.join(", ")}` }] });
         return;

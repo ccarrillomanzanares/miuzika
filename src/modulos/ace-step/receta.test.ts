@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { instruccionDe, leerResultado, letraPropuesta, MODELOS, nombreDeArchivo, nombreLibre, parametrosParaEnviar, validarParametros, valoresDeModelo, type Parametros } from "./receta.ts";
+import { estimar, instruccionDe, leerResultado, letraPropuesta, MODELOS, modelosPara, motorDe, nombreDeArchivo, nombreLibre, parametrosParaEnviar, validarParametros, valoresDeModelo, type Parametros } from "./receta.ts";
 
 const cancion = (cambios: Partial<Parametros> = {}): Parametros => ({
   tarea: "text2music",
@@ -129,4 +129,51 @@ test("lego runs with shift 3 and ADG by default; ADG travels only when on", () =
   assert.equal(parametrosParaEnviar(lego).adg, true);
   assert.equal(parametrosParaEnviar(lego).shift, 3);
   assert.equal("adg" in parametrosParaEnviar({ ...lego, adg: false }), false);
+});
+
+// ---- 29-Nov: the module asks where it runs. On the own server ACE-Step is acestep.cpp, with what is installed there.
+
+const enServidor = (cambios: Partial<Parametros> = {}): Parametros =>
+  cancion({ modelo: "acestep-v15-turbo", ...valoresDeModelo("text2music", "acestep-v15-turbo", "servidor"), ...cambios });
+
+test("the own server offers the models and tasks acestep.cpp has there, the rented GPU all of them", () => {
+  assert.deepEqual(modelosPara("text2music", "servidor").map((m) => m.nombre), ["acestep-v15-turbo", "acestep-v15-sft"]);
+  assert.deepEqual(modelosPara("lego", "servidor"), []);
+  assert.equal(modelosPara("text2music").length, MODELOS.length);
+  assert.equal(modelosPara("text2music", "lambda").length, MODELOS.length);
+  assert.equal(motorDe("servidor").script, "generar_acestep_cpp.py");
+  assert.equal(motorDe(undefined).script, "generar_audio.py");
+});
+
+test("the own server refuses, with the reason, what it does not have", () => {
+  assert.equal(validarParametros(enServidor(), "servidor"), null);
+  assert.match(validarParametros(enServidor({ modelo: "acestep-v15-xl-turbo" }), "servidor") ?? "", /not among the models/);
+  assert.match(validarParametros(enServidor({ lm: "acestep-5Hz-lm-1.7B" }), "servidor") ?? "", /not among the LMs/);
+  const lego = enServidor({ tarea: "lego", modelo: "acestep-v15-base", pista: "bass", audio: "entrada/x.wav", duracion: null });
+  assert.match(validarParametros(lego, "servidor") ?? "", /not set up for lego/);
+  // The same recipes pass where they always did.
+  assert.equal(validarParametros(lego), null);
+  assert.equal(validarParametros(cancion()), null);
+});
+
+test("what acestep.cpp has no field for does not travel; on the rented GPU nothing changes", () => {
+  const enviado = parametrosParaEnviar(enServidor({ adg: true }), "servidor");
+  for (const clave of ["instruccion", "normalizar", "adg", "referencia", "silencio"]) assert.equal(clave in enviado, false, clave);
+  assert.equal(enviado.prompt, "dark wave");
+  assert.equal(enviado.lm, "acestep-5Hz-lm-4B");
+  const antes = parametrosParaEnviar(cancion());
+  assert.deepEqual(parametrosParaEnviar(cancion(), "lambda"), antes);
+  assert.equal(antes.instruccion, instruccionDe("text2music", null));
+  assert.equal(antes.normalizar, true);
+});
+
+test("the own server's estimate bills nothing and grows with length, steps and guidance", () => {
+  const gpu = { encendida: false, precioHora: 1.29 };
+  const corta = estimar(enServidor({ duracion: 30 }), gpu, 0, "servidor");
+  assert.equal(corta.coste, null);
+  // 20 s of sync + the 86 + 32 + 27 s measured for 30 s of turbo with the LM.
+  assert.equal(Math.round(corta.segundos), 165);
+  const sft = estimar(enServidor({ duracion: 30, modelo: "acestep-v15-sft", pasos: 50, guia: 7 }), gpu, 0, "servidor");
+  assert.equal(Math.round(sft.segundos), 20 + 86 + 400 + 27);
+  assert.notEqual(estimar(cancion(), gpu, 0).coste, null);
 });

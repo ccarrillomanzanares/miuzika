@@ -287,3 +287,89 @@ from this list on request; the export still renders a second time when the first
   existed its route gave the page; created after start, the server restarted by itself and the route answered; its
   dependency changed, the route gave the new value; a test file added restarted nothing. The app's server answered
   the route with JSON after the change, in the same process.
+
+## Found 26-Nov (a code review of the commit of 25-Nov: ratings, archive, Analyze, private modules)
+
+None was seen in use; each was reproduced or read in the code by the review.
+
+- **54. A song exported again kept the rating, the reason and the analysis of the previous render.** Ratings and
+  analyses are kept by file path, and `salida/<name>.wav` is written over on every export. Takes showed the old
+  PASS on the new audio, Analyze the old tempo and scores, and one click on that row sent the old other axis and
+  reason into the archive record of the new audio.
+- **55. Analyze used the GPU bar's one task slot, and could leave a running GPU job with a Cancel that cancelled
+  nothing** (the bar kept the Cancel of the run that had ended), or show "Analyze…" over a Cancel that killed the GPU job.
+- **56. `valoraciones.jsonl` and `analisis.json` were uploaded to the rented GPU with every run**: the sync leaves
+  out folders and audio, and both files sit in the project root. No script there reads them, and the reasons are
+  the user's own words.
+- **57. Two quick clicks on a first rating lost the first one.** Each click sent the whole rating built from what
+  the page knew, which only changed when the previous save came back (125-240 ms measured on 22-57 MB takes: the
+  file is hashed); the second click sent the first axis as "not said", and the last line rules.
+- **58. Analyze did not check that the uploaded audio was removed from the server**, while the window said it was:
+  the `rm` at the end ran once and its result was thrown away, so a dropped link left the files there in silence.
+- **59. A private module's `rutas` that was async could end the dev server or lose its routes**: it was not awaited,
+  so an error after its first `await` escaped the `try` (and ended the process), and a route registered after an
+  `await` landed behind the page fallback: the symptom of bug 53. `server.restart()` could reject unheard too.
+- **60. In Analyze, every tick sent the list back to the top and dropped the focus** (the whole window was rebuilt
+  on every tick and on every line of a run), and the header box could tick everything but never untick it.
+- **61. `npm run valoraciones` counted a take whose rating had been taken back** as a rated take, with "—" on both axes.
+- **62. `npm run valoraciones -- --leidas` marked as read whatever was in the archive when it ran**, not what the
+  report had shown: a take rated between the two commands was never reported as new.
+- **63. Analyze, on opening, showed "no audio files" (or the previous project's list, with Analyze enabled) until
+  the check of the server came back**, about 15 s with the server unreachable, and that late answer wrote over a
+  server name typed meanwhile.
+- **64. A private module whose window file failed to load stopped the whole app from starting**, with nothing in
+  the Log: the modules were imported eagerly, before the `try` meant to report them.
+- **65. Nothing said that a private module's server half can only use static imports** (the runner that loads it is
+  closed afterwards: an `import()` inside a route answers 500), nor that it gets its own copy of what it imports.
+- **66. The rule "a take that forbids training never enters the archive" only saw a lineage of the same project
+  naming that very file**: the same audio imported into another project and rated there went in, copy included.
+  A refusal was not said in the Log, and of two lineages naming one file the archive read the first and Takes the last.
+- **67. Analyze said "ready" for a server where the install had stopped half way**, and then each file got a ⚠ with
+  "no result" and nothing else: the check only looked for the two interpreters and one model, and what the tools
+  wrote on failing was thrown away.
+- **68. A rating was lost when `valoraciones.jsonl` did not end in a line break** (a hand edit, a cut write): the new
+  line was glued to the last one and both became unreadable, while the route answered ok.
+
+All fifteen FIXED 26-Nov. How each ended, and how it was checked ("unit": a unit test; "headless": Chrome headless
+on a test server on 5181 with a test project; "read": in the code only):
+
+- **54.** Each rating line carries the sha256 of its audio, and a rating or an analysis is shown only while the file
+  under that name is that audio. A file is hashed only when it was written after what was said of it, so opening a
+  project does not hash its takes. A file gone from disk keeps its rating; lines written before this have no hash
+  and are kept as they were. Unit; headless: a rated song written over lost its rating, and one click on the new
+  render saved that axis alone.
+- **55.** Analyze no longer touches the GPU bar (its window has its own progress line and Cancel), and the bar
+  forgets its Cancel when its task is cleared. Read; headless: the bar stayed empty with Analyze open.
+- **56.** The sync leaves both files out. Unit.
+- **57.** A click sends its own axis, and the server fills in the rest from the rating in force, with no await
+  between reading and writing. Unit; headless with saves held 0.4 s: two clicks in a row kept both axes.
+- **58.** The removal is tried twice and its result read; a failure is said in the run's last line (so in the Log) and
+  in `tmp/gpu.log`, and each run first removes upload folders older than three hours. The window's texts no longer
+  promise more than that. The sweep was run against a local folder; **the ssh path was not run against a server.**
+- **59.** `rutas` is awaited and may be async; a failed restart is logged. On the test server: an async `rutas`
+  registering after an await answered with JSON, and one failing after an await was logged with the server still up.
+- **60.** The list's scroll and the focus are put back after each repaint; the header box shows ticked when every
+  file not analysed is ticked, and unticks them. Headless: 26 takes, scroll at 454 before and after a tick, focus
+  kept on the box, header 27 ticked then 0.
+- **61.** The report counts and groups only records with a level or a reason; what is new is still counted over all.
+  Unit.
+- **62.** The report writes down the newest rating it showed (`visto.txt`), and `--leidas` marks that one. Run by hand.
+- **63.** The list is emptied and says "Reading the project folder…" at once, each part is painted as it arrives,
+  and a server name typed meanwhile is kept. Headless with the check held open: 27 files listed and "checking the
+  server…" shown while it was out; the typed name survived its answer.
+- **64.** The private windows are loaded one by one inside the `try`. Headless: with a private window that throws on
+  loading, the app started, every window opened, and the Log said "… did not load: …".
+- **65.** Said in the comment above the loader (`server/api.ts`).
+- **66.** Audio refused once is written to `vetados.json` in the archive by its hash and refused wherever it is rated
+  from then on; a record of that audio made before goes, with its copy; any lineage naming the file can forbid it,
+  and the lineage read is the last by name, as in Takes; the refusal is said in the Log. Unit. **Not covered, and
+  nothing here can cover it:** audio made FROM such a take (a stem, a cover, a mix that contains it) is other audio.
+- **67.** The check now needs both tools' libraries to import (once: a server that passed is marked with a file,
+  `instalado`, which `instalar.sh` removes at its start and writes at its end), and what a tool wrote on failing is
+  kept with the file's result (the ⚠ of its row). The check was run against a local folder made to look half and
+  whole installed; **not run against a server.**
+- **68.** A line break is written first when the file lacks its last one. Unit.
+
+Left as they are, seen by the same review and minor: a line break inside a prompt splits its row in the report's
+"by text" table; the Analyze tools are installed without pinned versions and are not in NOTICE.md; a tool that
+printed `NaN` would lose that value.

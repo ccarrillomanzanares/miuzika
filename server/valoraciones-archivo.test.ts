@@ -156,6 +156,29 @@ test("a take whose lineage forbids training never enters the archive", () => {
   }
 });
 
+test("bug 66: audio once refused is refused wherever it is rated, and a record made before goes; a second lineage cannot lift the ban", () => {
+  const { raiz, carpeta, archivo } = montar();
+  try {
+    // The same bytes, imported into another project with no lineage, rated there first: it goes in.
+    const otro = join(raiz, "proyectos/otro");
+    mkdirSync(join(otro, "entrada"), { recursive: true });
+    writeFileSync(join(otro, "entrada/copia.wav"), "RIFF closed");
+    const antes = ficha(archivarValoracion(archivo, "otro", otro, V("entrada/copia.wav", "pass", "pass")));
+    assert.ok(existsSync(join(archivo, antes.audio!)));
+    // Then rated where its lineage forbids training. A second lineage file naming it, later by name, says nothing.
+    writeFileSync(join(carpeta, "generado/x-1.wav"), "RIFF closed");
+    writeFileSync(join(carpeta, "generado/a.other.json"), JSON.stringify({ module: "other", training: "forbidden", files: ["x-1.wav"] }));
+    writeFileSync(join(carpeta, "generado/z.other.json"), JSON.stringify({ module: "other", files: ["x-1.wav"] }));
+    assert.ok("fuera" in archivarValoracion(archivo, "hard", carpeta, V("generado/x-1.wav", "pass", "pass")));
+    assert.ok(!existsSync(join(archivo, "fichas", `${antes.hash}.json`)), "the record made before is gone");
+    assert.ok(!existsSync(join(archivo, antes.audio!)), "and its copy");
+    assert.ok("fuera" in archivarValoracion(archivo, "otro", otro, V("entrada/copia.wav", "pass", "pass")), "the copy is refused from now on");
+    assert.deepEqual(JSON.parse(readFileSync(join(archivo, "vetados.json"), "utf8")), [antes.hash]);
+  } finally {
+    rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
 test("the archive folder is ignored by git: the reasons are the user's words", () => {
   const salida = execFileSync("git", ["check-ignore", "workspace/valoraciones/fichas/x.json"], { encoding: "utf8" });
   assert.equal(salida.trim(), "workspace/valoraciones/fichas/x.json");

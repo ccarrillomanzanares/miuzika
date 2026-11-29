@@ -17,12 +17,11 @@
  * The folder is ignored by git: the reasons are the user's own words.
  */
 
-import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { historial, tomasDeLinaje, type Nivel, type TomaDeLinaje, type Valoracion } from "../src/core/valoraciones.ts";
 import { dentroDe } from "./dentro.ts";
-import { FICHERO_VALORACIONES, segundosDeWav } from "./valoraciones.ts";
+import { FICHERO_VALORACIONES, hashDeFichero, segundosDeWav } from "./valoraciones.ts";
 
 /** MIUZIKA_ARCHIVO points a test server elsewhere, so trying the route never writes among the real records. */
 export const carpetaArchivo = (carpetaTrabajo: string): string => process.env.MIUZIKA_ARCHIVO || resolve(carpetaTrabajo, "valoraciones");
@@ -57,36 +56,67 @@ export const claseDe = (fichero: string): "song" | "take" => (fichero.startsWith
 
 const conAudio = (gusta: Nivel | null): boolean => gusta === "pass" || gusta === "so-so";
 
-/** Hashing a 57 MB take on every click would be felt: the hash of an unchanged file is remembered. */
-const hashes = new Map<string, string>();
-export function hashDeFichero(ruta: string): string {
-  const datos = statSync(ruta);
-  const clave = `${ruta}|${datos.size}|${datos.mtimeMs}`;
-  let hash = hashes.get(clave);
-  if (!hash) {
-    hash = createHash("sha256").update(readFileSync(ruta)).digest("hex");
-    hashes.set(clave, hash);
-  }
-  return hash;
-}
+export { hashDeFichero };
 
-/** The lineage in generado/ that names this file, whole, with what it says of this take. */
-function linajeDe(carpeta: string, fichero: string): { toma: Omit<TomaDeLinaje, "fichero">; json: Record<string, unknown> } | null {
+/**
+ * The lineage in generado/ that names this file, whole, with what it says of this take. Of several naming it, the
+ * last by name, as the Takes window reads them (server/valoraciones.ts); `prohibido` when ANY of them forbids
+ * training, so a second lineage file cannot lift what the first one said (bug 66).
+ */
+function linajeDe(carpeta: string, fichero: string): { toma: Omit<TomaDeLinaje, "fichero">; json: Record<string, unknown>; prohibido: boolean } | null {
   const generado = resolve(carpeta, "generado");
   if (!existsSync(generado)) return null;
+  let hallado: { toma: Omit<TomaDeLinaje, "fichero">; json: Record<string, unknown>; prohibido: boolean } | null = null;
+  let prohibido = false;
   for (const nombre of readdirSync(generado).filter((n) => n.endsWith(".json")).sort()) {
     try {
       const json = JSON.parse(readFileSync(resolve(generado, nombre), "utf8")) as Record<string, unknown>;
       const toma = tomasDeLinaje(nombre, json).find((t) => t.fichero === fichero);
       if (toma) {
         const { fichero: _fichero, ...resto } = toma;
-        return { toma: resto, json };
+        prohibido ||= json.training === "forbidden";
+        hallado = { toma: resto, json, prohibido };
       }
     } catch {
       /* not JSON */
     }
   }
-  return null;
+  return hallado ? { ...hallado, prohibido } : null;
+}
+
+/**
+ * The audio that may never enter, by its hash: `vetados.json` beside fichas/. Bug 66: the rule only saw a lineage
+ * of the same project naming that very file, so the same audio imported into another project and rated there went
+ * in. A hash is written here the first time its take is refused, and refused from then on wherever it is rated.
+ * It knows a copy byte for byte; audio MADE from such a take (a stem, a cover, a mix that contains it) is other
+ * audio, and nothing here can tell.
+ */
+const FICHERO_VETADOS = "vetados.json";
+function leerVetados(archivo: string): Set<string> {
+  try {
+    const datos = JSON.parse(readFileSync(resolve(archivo, FICHERO_VETADOS), "utf8")) as unknown;
+    return new Set(Array.isArray(datos) ? datos.filter((h): h is string => typeof h === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+function vetar(archivo: string, hash: string, origen: string): void {
+  const vetados = leerVetados(archivo);
+  if (!vetados.has(hash)) {
+    mkdirSync(archivo, { recursive: true });
+    writeFileSync(resolve(archivo, FICHERO_VETADOS), `${JSON.stringify([...vetados, hash].sort(), null, 2)}\n`, "utf8");
+  }
+  // A record made before the audio was known to be forbidden (rated first where it had no lineage) goes, with its
+  // copy: `origen` holds the same bytes (it was just hashed), so the copy is not the last one.
+  const rutaFicha = resolve(archivo, "fichas", `${hash}.json`);
+  if (!existsSync(rutaFicha) || !existsSync(origen)) return;
+  try {
+    const ficha = JSON.parse(readFileSync(rutaFicha, "utf8")) as Ficha;
+    if (ficha.audio) rmSync(resolve(archivo, ficha.audio), { force: true });
+  } catch {
+    /* an unreadable record names no copy */
+  }
+  rmSync(rutaFicha, { force: true });
 }
 
 /**
@@ -97,8 +127,12 @@ export function archivarValoracion(archivo: string, proyecto: string, carpeta: s
   const origen = resolve(carpeta, v.fichero);
   if (!dentroDe(carpeta, origen) || !existsSync(origen) || !statSync(origen).isFile()) return { error: `${v.fichero} is not on disk: its rating is not archived` };
   const linaje = linajeDe(carpeta, v.fichero);
-  if (linaje?.json.training === "forbidden") return { fuera: "its lineage forbids training with it" };
   const hash = hashDeFichero(origen);
+  if (linaje?.prohibido) {
+    vetar(archivo, hash, origen);
+    return { fuera: "its lineage forbids training with it" };
+  }
+  if (leerVetados(archivo).has(hash)) return { fuera: "the same audio was refused before: a lineage forbids training with it" };
   const rutaFicha = resolve(archivo, "fichas", `${hash}.json`);
   mkdirSync(resolve(archivo, "fichas"), { recursive: true });
   let ficha: Ficha | null = null;

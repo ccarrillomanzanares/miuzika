@@ -45,6 +45,14 @@ export const MODELOS: readonly InfoModelo[] = [
   { nombre: "small-sfx-base", maxSegundos: 120, base: true, nota: "Base of small-sfx: ~50 steps; cfg and the negative prompt act. Not tried yet." },
 ];
 
+/**
+ * Every model is offered on a server of the user's own too, which has no GPU. Its README gives only the small ones as
+ * able to run on a CPU, and says medium "outputs static" without Flash Attention 2 (a CUDA build). Measured 29-Nov on
+ * 16 CPU threads, medium, 30 s, 8 steps, cfg 1: it loads with a warning ("not designed to run on cpu") and what came
+ * back is not noise (spectral flatness 0.002 against 0.56 for white noise; its strongest pulse at 92.3 BPM for the
+ * 92 asked). Not heard. So nothing is refused there; the -base models have not been run on either place.
+ */
+
 export function infoModelo(m: Modelo): InfoModelo {
   return MODELOS.find((x) => x.nombre === m) ?? MODELOS[0]!;
 }

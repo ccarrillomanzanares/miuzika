@@ -9,6 +9,11 @@ export function proveedorLambda(cfg: ConfigLambda): ProveedorGpu {
     nombre: "Lambda Cloud",
     region: cfg.region,
     etiqueta: cfg.nombre,
+    sinCoste: false,
+    // 30 minutes, as before there was a second provider: a run that hangs must not bill for hours.
+    segundosMaximos: 1800,
+    // acestep.cpp is not installed on a rented instance: that script is the own server's.
+    admite: (script) => script !== "generar_acestep_cpp.py",
     estado: () => estado(cfg),
     comprobar: () => comprobarConfig(cfg),
     encender: (aviso, senal) => encender(cfg, aviso, senal),

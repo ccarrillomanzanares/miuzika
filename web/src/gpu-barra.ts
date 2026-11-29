@@ -17,6 +17,8 @@ export interface EstadoGpu {
   fase?: "apagada" | "arrancando" | "activa" | "apagandose";
   gastado?: number;
   tipo?: string;
+  /** Every place a module can run, for its "Run on" row. The fields above are the rented GPU alone. */
+  proveedores?: { id: string; nombre: string; configurado: boolean; faltan: string[]; sin_coste: boolean }[];
 }
 
 const CADA_MS = 30_000;
@@ -63,7 +65,9 @@ export class BarraGpu {
     this.tarea.textContent = texto ?? "";
     this.tarea.hidden = texto === null;
     this.cancelar.hidden = texto === null;
-    this.alCancelar = cancelar ?? this.alCancelar;
+    // Cleared with the task (bug 55): a Cancel kept from a run that had ended was shown again by the next task's
+    // first progress line, and cancelled nothing.
+    this.alCancelar = texto === null ? null : (cancelar ?? this.alCancelar);
     this.pintar();
   }
 

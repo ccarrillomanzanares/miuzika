@@ -72,7 +72,10 @@ importing anything that is not a PCM WAV) and the GeneralUser GS `.sf2` in `work
 - `web/src/panel-efectos.ts`, `src/core/efectos.ts` — the effects of a track: the chain and one slider per parameter, drawn from
   `DEVICE_PARAMS`. A slider is written on the running engine as it moves (`syncMix` in `opendaw-engine.ts`) and committed on release.
 - `web/src/a-midi.ts`, `server/api/transcribir.ts`, `workspace/herramientas/transcribir.py` — To MIDI (Basic Pitch, local).
-- `web/src/gpu-barra.ts`, `server/api/gpu.ts`, `server/lambda.ts`, `server/gpu/`, `workspace/gpu/` — the rented GPU, for any module.
+- `web/src/gpu-barra.ts`, `server/api/gpu.ts`, `server/lambda.ts`, `server/gpu/`, `workspace/gpu/` — where a module runs: the rented GPU
+  (`server/gpu/lambda.ts`) or a server of the user's own reached by ssh (`server/gpu/servidor.ts`: no boot, no cost, only the scripts
+  that need no GPU). A window's "Run on" row sends `proveedor` with the run. ACE-Step there is `generar_acestep_cpp.py` (acestep.cpp,
+  another generator: `MOTORES` in `src/modulos/ace-step/receta.ts` says what each place has).
 - `web/src/nota.ts`, `server/api/notas.ts`, `server/notas.ts`, `scripts/notas.ts` — the Note box: an impression of the moment with its
   context (project, bar, selected tracks, the open windows and their fields, the chain of the open effects panel). Password
   fields are never read. `MIUZIKA_NOTAS=<file>` points a test server elsewhere, so a test never writes among the real notes.

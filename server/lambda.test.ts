@@ -128,6 +128,8 @@ test("the sync skips audio and the app's own folders, keeps scripts and small da
   assert.equal(seSincroniza("salida/mezcla.wav", 30 * MB), false);
   assert.equal(seSincroniza("stems/bateria.flac", 9 * MB), false); // audio anywhere
   assert.equal(seSincroniza("notas/grande.bin", 60 * MB), false); // over MAX_SUBIDA
+  assert.equal(seSincroniza("valoraciones.jsonl", 5_000), false); // bug 56: the user's words stay here
+  assert.equal(seSincroniza("analisis.json", 20_000), false);
 });
 
 test("a cut-off during sync or upload is not a model timeout; exit 124 and a cut-off run are", () => {

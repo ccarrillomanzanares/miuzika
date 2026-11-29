@@ -45,6 +45,15 @@ export const PROVEEDORES_GPU: readonly ProveedorGpuInfo[] = [
       { clave: "precioHora", variableEnv: "LAMBDA_PRECIO_HORA", etiqueta: "Price per hour ($)", porDefecto: "1.29", avanzado: true, ayuda: "Only used if Lambda does not give the rate." },
     ],
   },
+  {
+    id: "servidor",
+    nombre: "Own server",
+    ayuda: "A machine of yours reached by ssh; it needs no GPU. Nothing is started, stopped or billed; a run is slower than on a rented GPU. ACE-Step runs there through acestep.cpp, which has to be built on it with its models; Stable Audio installs itself on its first run and runs on the CPU.",
+    campos: [
+      { clave: "host", variableEnv: "SERVIDOR_SSH_HOST", etiqueta: "SSH host", ayuda: "As ssh takes it: a name from your ssh config, or user@host. The key is ssh's own business." },
+      { clave: "acestep", variableEnv: "SERVIDOR_ACESTEP", etiqueta: "acestep.cpp folder", porDefecto: "ace-step/acestep.cpp", avanzado: true, ayuda: "Under the home folder of that machine." },
+    ],
+  },
 ];
 
 /** What `.miuzika/proveedores.json` keeps under `gpu`. */

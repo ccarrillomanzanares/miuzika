@@ -22,7 +22,7 @@ interface Campo {
 interface Estado {
   disponible: boolean;
   faltan: string[];
-  proveedores: { id: string; nombre: string; ayuda: string; campos: Campo[] }[];
+  proveedores: { id: string; nombre: string; ayuda: string; disponible: boolean; faltan: string[]; campos: Campo[] }[];
   error?: string;
 }
 
@@ -110,7 +110,7 @@ export class VentanaAjustes {
     const hf = this.hf;
     const fichaHf = `<section class="ajustes-ficha">
           <h3>Hugging Face</h3>
-          <p class="ace-nota">Some models' weights are gated (Stable Audio 3): accept the terms on the model's page with your account, and give a read token with access to gated repos. It is copied to the rented GPU for those runs only.</p>
+          <p class="ace-nota">Some models' weights are gated (Stable Audio 3): accept the terms on the model's page with your account, and give a read token with access to gated repos. It is copied to the machine that runs them, for those runs only.</p>
           <div class="ace-fila"><label>Token</label><div><input data-hf type="password" autocomplete="new-password" placeholder="${esc(hf?.tiene ? `saved: ${hf.oculta}. Paste another to replace it` : "hf_… paste it here")}"><small>${hf?.origen === "ajustes" ? "Saved here." : hf?.origen === "env" ? "From HF_TOKEN in the environment." : "Missing."}</small></div></div>
           <div class="dialogo-acciones">${hf?.origen === "ajustes" ? `<button type="button" data-accion="hf-borrar">Remove token</button>` : ""}
             <button type="button" data-accion="hf-probar" title="Asks Hugging Face who the token is and whether it reaches the gated models">Test token</button>
@@ -118,7 +118,7 @@ export class VentanaAjustes {
           </div>
         </section>`;
     this.dialogo.innerHTML = `
-      <div class="dialogo-cabeza"><strong>Settings · GPU</strong><button type="button" class="icon" data-accion="cerrar" title="Close">✕</button></div>
+      <div class="dialogo-cabeza"><strong>Settings · where modules run</strong><button type="button" class="icon" data-accion="cerrar" title="Close">✕</button></div>
       <p class="ace-nota">Keys stay on this machine, in a file outside git and outside your projects. Which model to use is chosen in each module.</p>
       <div class="ace-cuerpo">${fichas}${fichaHf}</div>
       <div class="ajustes-mensaje${error ? " mal" : ""}" data-mensaje>${esc(mensaje)}</div>
@@ -158,11 +158,11 @@ export class VentanaAjustes {
     zona.classList.toggle("mal", error);
   }
 
-  private resumen(): { texto: string; error: boolean } {
-    const e = this.estado!;
-    return e.disponible
+  private resumen(id: string): { texto: string; error: boolean } {
+    const p = this.estado!.proveedores.find((x) => x.id === id);
+    return !p || p.disponible
       ? { texto: "Saved. Test connection checks it without starting anything.", error: false }
-      : { texto: `Saved. Still missing: ${e.faltan.join(", ")}.`, error: true };
+      : { texto: `Saved. Still missing: ${p.faltan.join(", ")}.`, error: true };
   }
 
   private async alPulsar(evento: Event): Promise<void> {
@@ -174,7 +174,7 @@ export class VentanaAjustes {
         return;
       case "guardar":
         if (await this.enviar("guardar", id, true)) {
-          const r = this.resumen();
+          const r = this.resumen(id);
           this.pintar(r.texto, r.error);
         }
         return;
@@ -240,7 +240,7 @@ export class VentanaAjustes {
     if (!(await this.enviar("guardar", id, true))) return;
     this.pintar("Testing…");
     try {
-      const res = await fetch("/api/ajustes/gpu/probar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const res = await fetch("/api/ajustes/gpu/probar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const datos = (await res.json()) as { ok?: boolean; comprobaciones?: Comprobacion[]; error?: string };
       if (!res.ok) throw new Error(datos.error ?? `HTTP ${res.status}`);
       const lineas = (datos.comprobaciones ?? []).map((c) => `${c.ok ? "✓" : "✗"} ${c.que}: ${c.detalle}`);

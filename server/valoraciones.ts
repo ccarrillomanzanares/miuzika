@@ -7,6 +7,7 @@
  * that made it, as long as its lineage stays.
  */
 
+import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { tomasDeLinaje, vigentes, type TomaDeLinaje, type Valoracion } from "../src/core/valoraciones.ts";
@@ -14,17 +15,75 @@ import { dentroDe } from "./dentro.ts";
 
 export const FICHERO_VALORACIONES = "valoraciones.jsonl";
 
-export function leerValoraciones(carpeta: string): Record<string, Valoracion> {
-  const fichero = resolve(carpeta, FICHERO_VALORACIONES);
-  return existsSync(fichero) ? vigentes(readFileSync(fichero, "utf8")) : {};
+/** Hashing a 57 MB take on every click would be felt: the hash of an unchanged file is remembered. */
+const hashes = new Map<string, string>();
+export function hashDeFichero(ruta: string): string {
+  const datos = statSync(ruta);
+  const clave = `${ruta}|${datos.size}|${datos.mtimeMs}`;
+  let hash = hashes.get(clave);
+  if (!hash) {
+    hash = createHash("sha256").update(readFileSync(ruta)).digest("hex");
+    hashes.set(clave, hash);
+  }
+  return hash;
 }
 
-/** Appends the line. The file has to be one of this project's, on disk now: a rating of nothing is refused. */
-export function anotarValoracion(carpeta: string, valoracion: Valoracion): { ok: true } | { error: string } {
+/**
+ * Is what was said of `fichero` at `t`, of the audio with that hash, still about the file now on disk? Bug 54: an
+ * export writes over salida/<name>.wav, and the new render showed the old one's rating and analysis. A file gone
+ * from disk keeps what was said of it (a deleted FAIL still counts), and so does one said without a hash (the lines
+ * written before 26-Nov). The file is hashed only when it was written after `t`: a take is never written over, so
+ * the first reading of a project does not hash every take in it.
+ */
+export function mismoAudio(carpeta: string, fichero: string, hash: string | undefined, t: string): boolean {
+  if (!hash) return true;
+  const ruta = resolve(carpeta, fichero);
+  try {
+    if (!dentroDe(carpeta, ruta)) return true;
+    const datos = statSync(ruta);
+    const dicho = Date.parse(t);
+    if (Number.isFinite(dicho) && datos.mtimeMs <= dicho) return true;
+    return hashDeFichero(ruta) === hash;
+  } catch {
+    return true;
+  }
+}
+
+/** The rating in force of each file, minus those given to another audio than the one now under that name. */
+export function leerValoraciones(carpeta: string): Record<string, Valoracion> {
+  const fichero = resolve(carpeta, FICHERO_VALORACIONES);
+  const todas = existsSync(fichero) ? vigentes(readFileSync(fichero, "utf8")) : {};
+  return Object.fromEntries(Object.entries(todas).filter(([f, v]) => mismoAudio(carpeta, f, v.hash, v.t)));
+}
+
+/**
+ * Appends the line, stamped with the hash of the audio it is about. The file has to be one of this project's, on
+ * disk now: a rating of nothing is refused.
+ */
+export function anotarValoracion(carpeta: string, valoracion: Valoracion): { ok: true; valoracion: Valoracion } | { error: string } {
   const destino = resolve(carpeta, valoracion.fichero);
   if (!dentroDe(carpeta, destino) || !existsSync(destino) || !statSync(destino).isFile()) return { error: `${valoracion.fichero} is not a file of this project` };
-  appendFileSync(resolve(carpeta, FICHERO_VALORACIONES), `${JSON.stringify(valoracion)}\n`, "utf8");
-  return { ok: true };
+  const escrita: Valoracion = { ...valoracion, hash: hashDeFichero(destino) };
+  const fichero = resolve(carpeta, FICHERO_VALORACIONES);
+  // Bug 68: a file left without its last line break glued the new line to the last one, and both were lost.
+  appendFileSync(fichero, `${terminaEnSalto(fichero) ? "" : "\n"}${JSON.stringify(escrita)}\n`, "utf8");
+  return { ok: true, valoracion: escrita };
+}
+
+function terminaEnSalto(fichero: string): boolean {
+  let fd: number;
+  try {
+    fd = openSync(fichero, "r");
+  } catch {
+    return true; // no file yet
+  }
+  try {
+    const tamano = statSync(fichero).size;
+    const ultimo = Buffer.alloc(1);
+    return tamano === 0 || readSync(fd, ultimo, 0, 1, tamano - 1) < 1 || ultimo[0] === 0x0a;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**

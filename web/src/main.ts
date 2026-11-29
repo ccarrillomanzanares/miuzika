@@ -225,24 +225,29 @@ const modulos: Record<string, { abrir(): Promise<void> }> = {
   demucs: new VentanaDemucs(anfitrion, gpu),
   stableaudio: new VentanaStableAudio(anfitrion, gpu),
   strudel: new VentanaStrudel(anfitrion),
-  analisis: new VentanaAnalisis(anfitrion, gpu),
+  analisis: new VentanaAnalisis(anfitrion),
 };
 // Modules kept outside git (see `ModuloPrivado`): each one found adds its own button to the Modules menu.
-const privados = import.meta.glob<{ crearModulo: CrearModuloPrivado }>("./privado/*/ventana.ts", { eager: true });
-for (const [ruta, m] of Object.entries(privados)) {
-  try {
-    const modulo = m.crearModulo({ anfitrion, gpu });
-    modulos[modulo.id] = modulo;
-    const boton = document.createElement("button");
-    boton.type = "button";
-    boton.dataset.modulo = modulo.id;
-    boton.title = modulo.titulo;
-    boton.textContent = modulo.etiqueta;
-    document.querySelector("#modulos .modulos-lista")?.append(boton);
-  } catch (error) {
-    avisos.error(`${ruta} did not load: ${error instanceof Error ? error.message : String(error)}`);
+// Loaded one by one and not eagerly (bug 64): an eager glob is a static import of this file, so a private window
+// that failed to load (a throw at the top, a missing import, a syntax error) stopped the whole app before its first
+// line, and the `try` below never got to say so. The rest of the wiring does not wait for them.
+const privados = import.meta.glob<{ crearModulo: CrearModuloPrivado }>("./privado/*/ventana.ts");
+void (async () => {
+  for (const [ruta, cargar] of Object.entries(privados).sort(([a], [b]) => a.localeCompare(b))) {
+    try {
+      const modulo = (await cargar()).crearModulo({ anfitrion, gpu });
+      modulos[modulo.id] = modulo;
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.dataset.modulo = modulo.id;
+      boton.title = modulo.titulo;
+      boton.textContent = modulo.etiqueta;
+      document.querySelector("#modulos .modulos-lista")?.append(boton);
+    } catch (error) {
+      avisos.error(`${ruta} did not load: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
-}
+})();
 
 $("modulos").addEventListener("click", (event) => {
   const id = (event.target as HTMLElement).dataset.modulo;

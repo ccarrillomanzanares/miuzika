@@ -11,7 +11,21 @@
 # its licensing page and the LICENSE file beside the models name CC BY-NC-ND 4.0; all three offer a proprietary
 # licence on request for commercial use. Audiobox Aesthetics is CC BY 4.0.
 set -e
-python3 -m venv venv
+# `instalado` is what the module's check looks for: it is there only after a whole install.
+rm -f instalado
+# An environment with pip in it. Debian and Ubuntu ship python3 without ensurepip unless python3-venv is installed,
+# which needs root (met 29-Nov on a fresh Ubuntu: "No module named ensurepip"). uv installs in the user's own
+# account and makes the same environment.
+hacer_venv() {
+  if python3 -c 'import ensurepip' 2>/dev/null; then
+    python3 -m venv "$1"
+    return
+  fi
+  UV=$(command -v uv || echo "$HOME/.local/bin/uv")
+  [ -x "$UV" ] || curl -LsSf https://astral.sh/uv/install.sh | sh
+  "$UV" venv --quiet --seed "$1"
+}
+hacer_venv venv
 ./venv/bin/pip install -q essentia-tensorflow
 mkdir -p modelos entrada
 B=https://essentia.upf.edu/models
@@ -28,7 +42,9 @@ for u in \
 do
   (cd modelos && curl -sfLO "$B/$u") || { echo "could not download $u"; exit 1; }
 done
-python3 -m venv venv-ab
+hacer_venv venv-ab
 ./venv-ab/bin/pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 ./venv-ab/bin/pip install -q audiobox_aesthetics requests soundfile
+./venv/bin/python -c 'import essentia' && ./venv-ab/bin/python -c 'import audiobox_aesthetics'
+touch instalado
 echo "ready"

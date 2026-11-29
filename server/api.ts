@@ -30,6 +30,12 @@ import { rutasAnalisis } from "./api/analisis.ts";
  * copy even across a restart. Now each one is loaded fresh through Vite's `runnerImport` (as Vite loads its own
  * config), and a change under server/privado/, or to any file such a module loaded, restarts the server, as a change
  * to this file does.
+ *
+ * Two limits of that way of loading, for whoever writes such a module (bug 65). The runner is closed once the file
+ * is loaded, so everything has to be imported statically at the top: an `import()` run later, from a route, fails
+ * with "Vite module runner has been closed". And the module gets its OWN copy of whatever it imports from server/:
+ * a class from there is not the core's class (`instanceof` fails across the two), and a variable of a module is not
+ * shared. What has to be shared comes through `ctx`.
  */
 async function rutasPrivadas(server: ViteDevServer, ctx: Contexto): Promise<void> {
   const raiz = resolve(process.cwd(), "server");
@@ -40,9 +46,11 @@ async function rutasPrivadas(server: ViteDevServer, ctx: Contexto): Promise<void
       const fichero = resolve(carpeta, entrada.name, "servidor.ts");
       if (!entrada.isDirectory() || !existsSync(fichero)) continue;
       try {
-        const { module: modulo, dependencies } = await runnerImport<{ rutas?: (s: ViteDevServer, c: Contexto) => void }>(fichero);
+        const { module: modulo, dependencies } = await runnerImport<{ rutas?: (s: ViteDevServer, c: Contexto) => void | Promise<void> }>(fichero);
         for (const d of dependencies) usados.add(resolve(d));
-        modulo.rutas?.(server, ctx);
+        // Awaited (bug 59): an async `rutas` that failed after its first await escaped this try and ended the
+        // process, and a route it registered after an await landed behind Vite's page fallback.
+        await modulo.rutas?.(server, ctx);
       } catch (error) {
         server.config.logger.error(`server/privado/${entrada.name} did not load: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -61,7 +69,7 @@ async function rutasPrivadas(server: ViteDevServer, ctx: Contexto): Promise<void
     if (espera) clearTimeout(espera);
     espera = setTimeout(() => {
       server.config.logger.info(`${r} changed: restarting for the private modules`);
-      void server.restart();
+      server.restart().catch((error: unknown) => server.config.logger.error(`the restart for the private modules failed: ${error instanceof Error ? error.message : String(error)}`));
     }, 300);
   });
 }

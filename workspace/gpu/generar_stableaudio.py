@@ -1,4 +1,5 @@
-"""Stable Audio 3 on the Lambda GPU: text to audio, audio to audio, repaint a region, continue a clip.
+"""Stable Audio 3 on the rented GPU, or on the CPU of a server of the user's own: text to audio, audio to audio,
+repaint a region, continue a clip.
 
 Built 8-Nov-2026 after the user heard the trial: an instrumental song at cfg 1 "es super industrial... wow!!!".
 Same contract as generar_audio.py: cwd is the project folder, `--parametros <file>`, outputs under generado/.
@@ -20,14 +21,21 @@ import sys
 import time
 from pathlib import Path
 
-import torch  # noqa: F401  (the server only powers the GPU on for scripts that import torch)
+try:
+    import torch  # noqa: F401  (the server only powers the GPU on for scripts that import torch)
+except ImportError:
+    # 29-Nov: a server of the user's own has no system-wide torch. Nothing here needs it before the re-execution
+    # inside the environment, which has its own.
+    torch = None
 
 # Tied to SA3_COMMIT in src/modulos/stableaudio/receta.ts by a test.
 COMMIT = "790793b"
 REPO_URL = "https://github.com/Stability-AI/stable-audio-3.git"
 FLASH = ("https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.7.16/"
          "flash_attn-2.6.3+cu126torch2.7-cp310-cp310-linux_x86_64.whl")
-HOGAR = Path.home() / "generadores"
+# MIUZIKA_GENERADORES: a machine shared with other things keeps what this installs under one folder of its own
+# (server/gpu/servidor.ts sets it); a rented instance, which is ours alone, uses the home folder as before.
+HOGAR = Path(os.path.expanduser(os.environ.get("MIUZIKA_GENERADORES", "~/generadores")))
 REPO = HOGAR / "stable-audio-3"
 MARCA = HOGAR / f".stableaudio-{COMMIT}-ok"
 TOKEN = Path.home() / ".cache" / "huggingface" / "token"
@@ -56,7 +64,9 @@ def preparar():
         sh(["git", "-C", REPO, "fetch", "--quiet", "origin"])
         sh(["git", "-C", REPO, "checkout", "--quiet", "--force", COMMIT])
         sh([uv, "sync", "--quiet", "--inexact"], cwd=REPO)
-        sh([uv, "pip", "install", "--quiet", "--python", REPO / ".venv" / "bin" / "python", FLASH], cwd=REPO)
+        # Flash Attention is a CUDA build: a machine without a GPU cannot load it, and the small models run without.
+        if shutil.which("nvidia-smi"):
+            sh([uv, "pip", "install", "--quiet", "--python", REPO / ".venv" / "bin" / "python", FLASH], cwd=REPO)
         MARCA.write_text(time.strftime("%Y-%m-%dT%H:%M:%S"))
     return time.time() - t0
 
@@ -109,8 +119,11 @@ def generar(receta, bootstrap_s):
         regiones = p.get("regiones") or [[p["desde"], p["hasta"]]]
         args["inpaint_mask_start_seconds"] = [float(a) for a, _ in regiones]
         args["inpaint_mask_end_seconds"] = [float(b) for _, b in regiones]
-    log(f"GPU: {torch.cuda.get_device_name(0)} · {p['modelo']} · {tarea} · seed {semilla} · model ready in {carga_s:.1f} s")
-    torch.cuda.reset_peak_memory_stats()
+    con_gpu = torch.cuda.is_available()
+    maquina = torch.cuda.get_device_name(0) if con_gpu else f"cpu ({os.cpu_count()} threads)"
+    log(f"GPU: {maquina} · {p['modelo']} · {tarea} · seed {semilla} · model ready in {carga_s:.1f} s")
+    if con_gpu:
+        torch.cuda.reset_peak_memory_stats()
     t1 = time.time()
     with torch.no_grad():
         audio = model.generate(**args)
@@ -126,14 +139,14 @@ def generar(receta, bootstrap_s):
         f = f"generado/{nombre}.wav" if audio.shape[0] == 1 else f"generado/{nombre}-{i + 1}.wav"
         torchaudio.save(f, audio[i].float().cpu(), sr)
         ficheros.append(Path(f).name)
-    vram = torch.cuda.max_memory_allocated() / 1e9
+    vram = torch.cuda.max_memory_allocated() / 1e9 if con_gpu else 0.0
     linaje = {
         "schema": "org.miuzika.lineage/0.1", "kind": "generated-audio", "task": tarea, "recipe": receta,
         "generator": {"name": "Stable Audio 3", "model": p["modelo"], "repo": REPO_URL, "commit": COMMIT, "license": LICENCIA},
         "inputs": {"audio": p.get("audio")},
         "outputs": [{"file": f, "seed": semilla, "batch_index": i, "prompt": prompts[i] if prompts else p["prompt"]} for i, f in enumerate(ficheros)],
         "sample_rate": sr, "bootstrap_s": round(bootstrap_s, 1), "load_s": round(carga_s, 1), "generate_s": round(generate_s, 1),
-        "vram_peak_gb": round(vram, 2), "gpu": torch.cuda.get_device_name(0), "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "vram_peak_gb": round(vram, 2), "gpu": maquina, "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
     Path(f"generado/{nombre}.lineage.json").write_text(json.dumps(linaje, indent=2, ensure_ascii=False), encoding="utf-8")
     log("RESULT " + json.dumps({"files": ficheros, "seed": semilla, "generate_s": round(generate_s, 1), "load_s": round(carga_s, 1), "vram_peak_gb": round(vram, 2)}))
@@ -146,7 +159,7 @@ def main():
         if p.get("audio") and not Path(p["audio"]).exists():
             sys.exit(f"audio {p['audio']} does not exist in {os.getcwd()}")
         if not TOKEN.exists():
-            sys.exit("no Hugging Face token on the instance: save one in Settings")
+            sys.exit("no Hugging Face token on this machine: save one in Settings")
         b = preparar()
         py = str(REPO / ".venv" / "bin" / "python")
         env = dict(os.environ, **{DENTRO: "1", "MIUZIKA_BOOTSTRAP_S": f"{b:.1f}"})

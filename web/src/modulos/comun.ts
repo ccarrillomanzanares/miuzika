@@ -108,6 +108,8 @@ export async function subirMidi(a: Anfitrion, archivo: File, nombre: string, por
  * form's edits were gone. The window closes only once this resolves; then `seguirEnGpu` reads the run.
  */
 export async function iniciarEnGpu(o: {
+  /** Where it runs (src/core/proveedores-gpu.ts); absent = the rented GPU. */
+  proveedor?: string;
   script: string;
   nombre: string;
   receta: unknown;
@@ -118,7 +120,7 @@ export async function iniciarEnGpu(o: {
   const res = await fetch("/api/gpu/ejecutar", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...cabeceraDeProyecto(o.carpeta) },
-    body: JSON.stringify({ script: o.script, nombre: o.nombre, receta: o.receta, entradas: o.entradas }),
+    body: JSON.stringify({ ...(o.proveedor ? { proveedor: o.proveedor } : {}), script: o.script, nombre: o.nombre, receta: o.receta, entradas: o.entradas }),
     signal: o.senal,
   });
   if (!res.ok || !res.body) {

@@ -46,8 +46,52 @@ export const MODELOS: readonly Checkpoint[] = [
   { nombre: "acestep-v15-base", familia: "base", tareas: TAREAS },
 ];
 
-export function modelosPara(tarea: Tarea): Checkpoint[] {
-  return MODELOS.filter((m) => m.tareas.includes(tarea));
+/**
+ * What ACE-Step is in each place a run can go (requested 29-Nov: the module asks where it runs). On the rented GPU
+ * it is upstream's Python, with every model. On a server of the user's own it is acestep.cpp, a C++ implementation
+ * reading quantised GGUF files: another generator, so the same recipe does not give the same audio, and it has only
+ * what is installed there. `modelos` and `lms` are the files of the first such server (turbo, sft and the 4B LM);
+ * a model missing on another machine is refused by the script with the list of what it has.
+ * Its docs give text2music, cover and repaint to turbo and sft; lego, extract and complete ask for a base model.
+ */
+export interface Motor {
+  /** The script of workspace/gpu/ that runs it. */
+  script: string;
+  nombre: string;
+  modelos: readonly string[];
+  lms: readonly string[];
+  tareas: readonly Tarea[];
+  /** Fields of the recipe this generator has no place for: not shown on Review and not sent. */
+  sinCampos: readonly (keyof Parametros)[];
+}
+
+export const MOTORES: Record<"lambda" | "servidor", Motor> = {
+  lambda: {
+    script: "generar_audio.py",
+    nombre: "ACE-Step 1.5 (Python)",
+    modelos: ["acestep-v15-xl-turbo", "acestep-v15-xl-sft", "acestep-v15-xl-base", "acestep-v15-turbo", "acestep-v15-sft", "acestep-v15-base"],
+    lms: ["acestep-5Hz-lm-4B", "acestep-5Hz-lm-1.7B", "none"],
+    tareas: TAREAS,
+    sinCampos: [],
+  },
+  servidor: {
+    script: "generar_acestep_cpp.py",
+    nombre: "acestep.cpp (GGUF, on CPU)",
+    modelos: ["acestep-v15-turbo", "acestep-v15-sft"],
+    lms: ["acestep-5Hz-lm-4B", "none"],
+    tareas: TAREAS_TURBO,
+    sinCampos: ["instruccion", "normalizar", "adg", "referencia", "silencio"],
+  },
+};
+
+/** An unknown or absent provider is the rented GPU: every recipe from before there were two. */
+export function motorDe(proveedor: string | undefined): Motor {
+  return proveedor === "servidor" ? MOTORES.servidor : MOTORES.lambda;
+}
+
+export function modelosPara(tarea: Tarea, proveedor?: string): Checkpoint[] {
+  const motor = motorDe(proveedor);
+  return MODELOS.filter((m) => m.tareas.includes(tarea) && motor.tareas.includes(tarea) && motor.modelos.includes(m.nombre));
 }
 
 /** What the script receives, name by name. `null` = not sent as a value. */
@@ -130,8 +174,21 @@ export function letraPropuesta(tarea: Tarea, pista: string | null): string {
 }
 
 /** The values each family was run with on 5-Nov, shown and editable on the Review screen. */
-export function valoresDeModelo(tarea: Tarea, modelo: string): Pick<Parametros, "pasos" | "guia" | "shift" | "lm" | "normalizar" | "adg"> {
+export function valoresDeModelo(tarea: Tarea, modelo: string, proveedor?: string): Pick<Parametros, "pasos" | "guia" | "shift" | "lm" | "normalizar" | "adg"> {
   const familia = MODELOS.find((m) => m.nombre === modelo)?.familia ?? "turbo";
+  const sin = motorDe(proveedor).sinCampos;
+  // The same proposals wherever it runs, so a take can be compared across the two; what a generator has no field
+  // for is left off.
+  if (sin.includes("normalizar")) {
+    return {
+      pasos: familia === "turbo" ? 8 : 50,
+      guia: familia === "turbo" ? 1 : 7,
+      shift: familia === "turbo" ? 3 : 1,
+      adg: false,
+      lm: tarea === "text2music" ? "acestep-5Hz-lm-4B" : "none",
+      normalizar: false,
+    };
+  }
   return {
     pasos: familia === "turbo" ? 8 : 50,
     guia: familia === "turbo" ? 1 : 7,
@@ -164,12 +221,15 @@ export function camposDe(tarea: Tarea): { duracion: boolean; fuerza: boolean; ra
 }
 
 /** Refuses with a reason; never corrects. Null = it can run. */
-export function validarParametros(p: Parametros): string | null {
+export function validarParametros(p: Parametros, proveedor?: string): string | null {
   if (!TAREAS.includes(p.tarea)) return `Unknown task "${String(p.tarea)}".`;
+  const motor = motorDe(proveedor);
+  if (!motor.tareas.includes(p.tarea)) return `${motor.nombre} is not set up for ${p.tarea}: it does ${motor.tareas.join(", ")}. Run it on the rented GPU.`;
   const modelo = MODELOS.find((m) => m.nombre === p.modelo);
   if (!modelo) return `Unknown model "${p.modelo}".`;
+  if (!motor.modelos.includes(p.modelo)) return `${p.modelo} is not among the models of ${motor.nombre}: ${motor.modelos.join(", ")}.`;
   if (!modelo.tareas.includes(p.tarea)) {
-    return `${p.modelo} cannot do ${p.tarea}: use ${modelosPara(p.tarea).map((m) => m.nombre).join(" or ")}.`;
+    return `${p.modelo} cannot do ${p.tarea}: use ${modelosPara(p.tarea, proveedor).map((m) => m.nombre).join(" or ")}.`;
   }
   if (p.nombre.trim() === "") return "The take needs a name.";
   if (!/^[A-Za-z0-9._-]+$/.test(p.nombre)) return `The name "${p.nombre}" becomes a file: use only letters, digits, dot, dash and underscore.`;
@@ -194,11 +254,19 @@ export function validarParametros(p: Parametros): string | null {
   if (!(Number.isFinite(p.guia) && p.guia >= 0 && p.guia <= 30)) return "Guidance: a number from 0 to 30.";
   if (!(Number.isFinite(p.shift) && p.shift >= 0 && p.shift <= 10)) return "Shift: a number from 0 to 10.";
   if (!(LMS as readonly string[]).includes(p.lm)) return `Unknown LM "${p.lm}".`;
+  if (camposDe(p.tarea).lm && !motor.lms.includes(p.lm)) return `${p.lm} is not among the LMs of ${motor.nombre}: ${motor.lms.join(", ")}.`;
   return null;
 }
 
 /** The file the script reads. Only what applies to the task travels, each value as it is. */
-export function parametrosParaEnviar(p: Parametros): Record<string, unknown> {
+export function parametrosParaEnviar(p: Parametros, proveedor?: string): Record<string, unknown> {
+  const sin = motorDe(proveedor).sinCampos;
+  const todo = parametrosCompletos(p);
+  for (const clave of sin) delete todo[clave];
+  return todo;
+}
+
+function parametrosCompletos(p: Parametros): Record<string, unknown> {
   const campos = camposDe(p.tarea);
   const salida: Record<string, unknown> = {
     tarea: p.tarea,
@@ -268,7 +336,7 @@ export interface Estimacion {
  * Boot 231-284 s, install 19 s, ~110 kB/s up, model load 4-39 s, LM load + run 26-85 s; generation
  * per second of audio: turbo 12.5 s / 210 s, base and sft 70 s / 210 s, per batch.
  */
-export function estimar(p: Parametros, gpu: { encendida: boolean; precioHora: number | null }, bytesFuente: number): Estimacion {
+export function estimar(p: Parametros, gpu: { encendida: boolean; precioHora: number | null }, bytesFuente: number, proveedor?: string): Estimacion {
   // bytesFuente counts everything that goes up: source and reference.
   const detalle: string[] = [];
   let segundos = 0;
@@ -276,6 +344,17 @@ export function estimar(p: Parametros, gpu: { encendida: boolean; precioHora: nu
     segundos += s;
     detalle.push(`${texto} ~${formatoDuracion(s)}`);
   };
+  if (proveedor === "servidor") {
+    // Measured 29-Nov on 16 CPU threads, 30 s of turbo with the 4B LM: LM 86 s, 8 steps 32 s, decoding 27 s.
+    // Taken as proportional to the length; guidance above 1 runs the model twice per step. Nothing is billed.
+    const audio = p.duracion ?? 60;
+    if (bytesFuente > 0) suma(bytesFuente / 110_000, `upload ${(bytesFuente / 1048576).toFixed(0)} MB`);
+    suma(20, "sync");
+    if (camposDe(p.tarea).lm && p.lm !== "none") suma((86 / 30) * audio * p.variantes, "LM");
+    suma((32 / 30) * audio * (p.pasos / 8) * (p.guia > 1 ? 2 : 1) * p.variantes, "steps");
+    suma((27 / 30) * audio * p.variantes, "decoding");
+    return { segundos, coste: null, detalle };
+  }
   if (!gpu.encendida) suma(280, "boot + install");
   if (bytesFuente > 0) suma(bytesFuente / 110_000, `upload ${(bytesFuente / 1048576).toFixed(0)} MB`);
   suma(60, "sync");

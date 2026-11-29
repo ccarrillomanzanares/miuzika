@@ -1,4 +1,4 @@
-# STATUS — 15-Nov-2026
+# STATUS — 29-Nov-2026
 
 ## START HERE
 
@@ -20,6 +20,71 @@ measured and heard: the verdicts.
   with effects or sends take the budget first.
 - **A project cannot be longer than 512 bars**: a file longer than that at the project's tempo (17 minutes at 120 BPM) is refused
   on import with "lengthBars: Integer between 1 and 512".
+
+**29-Nov: a module asks where it runs (requested: ACE-Step should ask on which provider it runs; then Stable Audio too).**
+Reported first: ACE-Step had run the day before on a server of the user's own, with no GPU, through acestep.cpp (a C++
+build of ACE-Step 1.5 over ggml, reading quantised GGUF weights); a 3-minute song took about half an hour on the machine
+used then. Decided: reached by ssh, used the same way as the rented GPU, reusing what is installed on the server.
+- **A second provider, "Own server"** (`server/gpu/servidor.ts`, Settings → Own server: an ssh name and, under Advanced,
+  the acestep.cpp folder). The same path as a rented instance, minus the boot: upload, run, bring the new files back
+  (`ejecutarEnMaquina` in `server/lambda.ts`, split from `ejecutarEnLambda`). Nothing is started, stopped or billed;
+  the header's counter and its Off stay the rented GPU's. A run may last 3 hours there (30 minutes on the rented GPU).
+  Everything the app writes on that machine is under one folder, `~/miuzika-gpu/`.
+- **"Run on" in the ACE-Step and Stable Audio windows**, first row of the form and first row of Review; the choice
+  travels in the request and is kept in the recipe (`proveedor`), so Repeat goes where the take was made.
+- **ACE-Step on the own server is another generator** (`workspace/gpu/generar_acestep_cpp.py`, which drives the
+  `ace-lm` and `ace-synth` binaries already built there and installs nothing): the same recipe does not give the same
+  audio as on the rented GPU, and the lineage says which made a take (`generator.implementation`, the GGUF file names,
+  its commit). There it has what is installed: turbo and sft (Q8), the 4B LM or none; Song, cover, cover-nofsq and
+  repaint. The Track tab (lego, complete) and extract are not offered there: its docs ask a base model for them, and none
+  is installed. No field for the instruction or for normalising: Review does not show them and they are not sent.
+- **Stable Audio on the own server runs on its CPU**, with every model. The same script, which now also runs without
+  CUDA and installs under the folder above. medium was first left out there on its README's word (it asks for a GPU
+  with Flash Attention 2 and "outputs static" without it); asked why, it was tried: it loads with a warning ("not
+  designed to run on cpu") and, measured, what comes back is not noise. 30 s, 8 steps, cfg 1, seed 7111, the same text
+  on both: medium generation 76 s (model load 128 s with the first download, 8 GB), spectral flatness 0.002, strongest
+  pulse at 92.3 BPM for the 92 asked, 85 % of the energy under 150 Hz; small-music generation 30 s, flatness 0.009,
+  strongest pulse at 46 BPM (half the tempo), 77 % under 150 Hz; white noise for scale: flatness 0.56 and no pulse.
+  So medium is offered there too.
+  **Heard 29-Nov, those two takes: both are music. The medium one has a strange noise now and then, for a second or so,
+  not all the time; nothing of the kind was said of small-music.** One take each: whether the noise is medium on a CPU
+  (what its README warns of, in part) or that take is not known. Decided: medium stays offered on the own server, to
+  go on trying it. Not compared by ear with medium on the GPU.
+- **Found while testing, fixed before use:** left out, acestep.cpp's LM draws a seed of its own on every run, so the same
+  recipe and seed gave two different songs. `lm_seed` is now sent with the seed.
+- Measured on the server (16 CPU threads, no GPU), through the app's own route on a test server:
+  ACE-Step turbo + 4B LM, 30 s asked with lyrics: 82 s the whole run (LM 21-37 s, synthesis 49-67 s over five runs),
+  WAV 48 kHz 16-bit, peak 0.0 dBFS; one take came back 29.4 s long. The same recipe and seed twice: the same file byte
+  for byte. Cover (strength 0.6): 88 s, correlation with its source 0.32. Repaint of seconds 10-20: 87 s, correlation
+  with the source 1.00 before, 0.91 inside, 1.00 after. Stable Audio small-music, 30 s, 8 steps: 86 s the whole run (model
+  load 45 s with the first download, generation 18 s). Headless: the row in both windows, the models and tasks changing
+  with it, Review, and one real 10 s run from the ACE-Step window that came in as a track of a new project; no page
+  errors. 316 unit tests, typecheck.
+- **Nothing heard.** No take made on the own server has been listened to: whether acestep.cpp's Q8 models sound like
+  the Python ones, and how small-music sounds on CPU, is for the ear. Not run there: sft, a take without the LM,
+  cover-nofsq, more than one take per run, Stable Audio's other tasks and its other small models, Cancel, and a song
+  longer than 30 s (the estimate on Review is proportional to the 30 s measured, not measured).
+- On the server that day, on request: four leftovers of the hand tests removed from the acestep.cpp folder (about 1 MB;
+  the 11 GB of build and models are all used), acestep.cpp rebuilt on that machine, Stable Audio 3's environment
+  installed, and Analyze installed again (the server is a new one: its folder was gone). `instalar.sh` now also works
+  where python3 has no venv module.
+
+**26-Nov: a code review of the commit of 25-Nov (requested), and its fifteen findings fixed (requested: all of them).**
+Listed first in BUGS.md as 54-68, with how each ended and how it was checked. What changes in use:
+- **A rating and an analysis belong to an audio, not to a file name.** A song exported again over the same name starts
+  unrated and unanalysed (each rating line now carries the hash of its audio). Ratings given before this are kept as they were.
+- **Rating fast is safe**: a click saves its own axis and the server keeps the other; two clicks in a row no longer lose the first.
+- **`valoraciones.jsonl` and `analisis.json` no longer go up to the rented GPU** with a run (they did, with every run since 25-Nov).
+- **Analyze**: it leaves the GPU bar alone (it could take the Cancel of a GPU run); the list keeps its place and the
+  header box unticks; it opens showing the files at once; "ready" now means both tools import; a tool's own words on
+  failing are in the ⚠ of the row; a failure to remove the uploaded audio is said, and the next run sweeps what is left.
+- **The archive's "never, if training is forbidden"** now follows the audio by its hash into any project, says so in the
+  Log, and removes a record made before the audio was known to be forbidden. It cannot know audio MADE from such a take.
+- **The report** no longer counts a rating taken back, and `--leidas` marks what the report showed, not what was rated since.
+- **Private modules**: a window that fails to load no longer stops the app; an async server half works.
+- Measured: 295 unit tests (293 pass, 2 skipped), typecheck; headless on a test server with a test project of 27
+  audio files, no page errors. **Not run against a real server: Analyze's ssh paths** (the removal with its retry, the
+  sweep, the new check; the two shell commands were run against a local folder). **Not used by ear or by hand yet.**
 
 **25-Nov: the first style adapter (goth-1, trained 24-Nov on the branch `claude/adaptador-estilo-4ccc00`), heard: FAIL.**
 The 23 tracks of `adaptador-goth-1` were heard and rated one by one (the first use of the ratings: 23 files, both axes and
@@ -79,8 +144,8 @@ byte to `audio/<sha256>.<ext>` (the good ones are kept; a So-so can be cooked ag
 only. A copy is removed again only while the take's own file is still in its project. The same audio rated in two
 projects is one record. A failure of the archive is said in the Log and never undoes the rating in the project.
 A take whose lineage says `training: "forbidden"` never enters the archive (decided): its rating stays in its project.
-Measured: 6 unit tests; the 23 ratings of `adaptador-goth-1`, given before the archive existed, went in as 23 records,
-9 with audio (152 MB), licence MIT on the 22 generated ones and none on the imported source. Nothing reads the archive yet.
+Measured: unit tests; the 23 ratings of `adaptador-goth-1`, given before the archive existed, went in as 23 records,
+9 with audio (152 MB), licence MIT on the 22 generated ones and none on the imported source. `npm run valoraciones` reads it.
 
 **25-Nov: ratings of takes (requested: rate songs so the ratings can be used later; two axes, decided).** A rating names
 one audio file and says two things apart: whether it **did what was asked** and whether it is **liked**, each PASS / So-so /

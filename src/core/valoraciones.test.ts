@@ -27,6 +27,17 @@ test("the line written for what the page sent", () => {
   assert.ok("error" in valoracionDe({ fichero: "generado/a.wav", porque: "x".repeat(501) }, AHORA));
 });
 
+test("bug 57: what the page did not send stays as the rating in force; a null sent takes that axis back", () => {
+  const vigente = { t: "2026-11-25T09:00:00.000Z", fichero: "generado/a.wav", pidio: "pass" as const, gusta: null, porque: "thin bass" };
+  // The second click of a quick pair: only its own axis, sent before the page knew of the first.
+  assert.deepEqual(valoracionDe({ fichero: "generado/a.wav", gusta: "so-so" }, AHORA, vigente), {
+    valoracion: { t: "2026-11-25T10:00:00.000Z", fichero: "generado/a.wav", pidio: "pass", gusta: "so-so", porque: "thin bass" },
+  });
+  assert.deepEqual(valoracionDe({ fichero: "generado/a.wav", pidio: null, porque: "" }, AHORA, vigente), {
+    valoracion: { t: "2026-11-25T10:00:00.000Z", fichero: "generado/a.wav", pidio: null, gusta: null, porque: "" },
+  });
+});
+
 test("the last line of a file is its rating; the history stays; a rating taken back is gone", () => {
   const linea = (fichero: string, pidio: string | null, gusta: string | null, porque = ""): string => JSON.stringify({ t: "t", fichero, pidio, gusta, porque });
   const contenido = [

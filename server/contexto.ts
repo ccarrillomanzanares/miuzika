@@ -21,6 +21,7 @@ import { leerConfigGpu } from "./config-proveedores.ts";
 import { ajustesEfectivos, faltanLegibles } from "../src/core/proveedores-gpu.ts";
 import { proveedorLambda } from "./gpu/lambda.ts";
 import { proveedorSimulado } from "./gpu/simulado.ts";
+import { configServidorDesdeEnv, proveedorServidor } from "./gpu/servidor.ts";
 import type { ProveedorGpu } from "./gpu/proveedor.ts";
 
 export function crearContexto() {
@@ -73,9 +74,15 @@ export function crearContexto() {
    * The GPU in use, read on each request: saving a key in Settings must not need a restart.
    * Settings first, then .env, of which only LAMBDA_* comes in. It all stays on the server.
    */
-  const envGpu = (): Record<string, string> => loadEnv("development", process.cwd(), "LAMBDA_");
-  const gpuActual = (): { gpu: ProveedorGpu | null; faltan: string[] } => {
+  const envGpu = (): Record<string, string> => loadEnv("development", process.cwd(), ["LAMBDA_", "SERVIDOR_"]);
+  /** `id` is the provider a module asked for; without one, the rented GPU (the header's counter and its Off). */
+  const gpuActual = (id = "lambda"): { gpu: ProveedorGpu | null; faltan: string[] } => {
     if (process.env.MIUZIKA_GPU === "simulado") return { gpu: proveedorSimulado(), faltan: [] };
+    if (id === "servidor") {
+      const { cfg, faltan } = configServidorDesdeEnv(ajustesEfectivos("servidor", leerConfigGpu(), envGpu()).variables);
+      return cfg ? { gpu: proveedorServidor(cfg), faltan: [] } : { gpu: null, faltan: faltanLegibles("servidor", faltan) };
+    }
+    if (id !== "lambda") return { gpu: null, faltan: [`unknown provider “${id}”`] };
     const { cfg, faltan } = configDesdeEnv(ajustesEfectivos("lambda", leerConfigGpu(), envGpu()).variables);
     return cfg ? { gpu: proveedorLambda(cfg), faltan: [] } : { gpu: null, faltan: faltanLegibles("lambda", faltan) };
   };

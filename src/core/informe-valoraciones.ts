@@ -143,9 +143,13 @@ const dicho = (n: Nivel | null): string => (n ? ETIQUETA_NIVEL[n] : "—");
 const corto = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 /** The whole report. `desde`: the newest rating a session already read ("" when none was). */
-export function informe(fichas: readonly FichaInforme[], desde: string): string {
+export function informe(todas: readonly FichaInforme[], desde: string): string {
   const lineas: string[] = [];
-  const nuevas = nuevasDesde(fichas, desde);
+  // What is new is counted over every record: a rating taken back since the last read is news too.
+  const nuevas = nuevasDesde(todas, desde);
+  // Bug 61: a take whose rating was taken back keeps its record (the archive must not go on holding a PASS that was
+  // withdrawn), but it is not a rated take: it was counted in the header and in its group's N, with — on both axes.
+  const fichas = todas.filter((f) => f.valoracion.pidio !== null || f.valoracion.gusta !== null || f.valoracion.porque !== "");
   lineas.push(`${fichas.length} rated take(s) in the archive; ${nuevas.valoraciones} rating(s) on ${nuevas.fichas.length} take(s) since the last read${desde ? ` (${desde})` : ""}.`);
   if (fichas.length === 0) return lineas.join("\n");
   lineas.push("Counts, never a verdict: with few takes a difference is a hint. — means that axis was not rated.");

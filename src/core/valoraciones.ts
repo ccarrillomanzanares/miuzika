@@ -24,6 +24,8 @@ export interface Valoracion {
   /** Liked. Null: not said. */
   gusta: Nivel | null;
   porque: string;
+  /** sha256 of the audio the rating is about, stamped when it is written (bug 54). Lines before 26-Nov have none. */
+  hash?: string;
 }
 
 const MAX_PORQUE = 500;
@@ -38,14 +40,20 @@ export function ficheroValido(fichero: unknown): fichero is string {
 
 const nivelDe = (valor: unknown): Nivel | null | undefined => (valor === null || valor === undefined ? null : NIVELES.find((n) => n === valor));
 
-/** The line to write for what the page sent, or why it is refused. Both axes empty and no words: the rating is taken back. */
-export function valoracionDe(datos: unknown, ahora: Date): { valoracion: Valoracion } | { error: string } {
+/**
+ * The line to write for what the page sent, or why it is refused. Both axes empty and no words: the rating is taken back.
+ *
+ * A key the page did not send keeps what the rating in force says (`vigente`). Bug 57: the page used to send the
+ * whole rating from what it knew, and a second click made before the first save came back wrote the first axis as
+ * "not said". Now a click sends its own axis, and the merge is done here, where the saves arrive one after the other.
+ */
+export function valoracionDe(datos: unknown, ahora: Date, vigente?: Valoracion): { valoracion: Valoracion } | { error: string } {
   const d = (typeof datos === "object" && datos !== null ? datos : {}) as Record<string, unknown>;
   if (!ficheroValido(d.fichero)) return { error: "'fichero': a file of the project, as the project names it" };
-  const pidio = nivelDe(d.pidio);
-  const gusta = nivelDe(d.gusta);
+  const pidio = "pidio" in d ? nivelDe(d.pidio) : (vigente?.pidio ?? null);
+  const gusta = "gusta" in d ? nivelDe(d.gusta) : (vigente?.gusta ?? null);
   if (pidio === undefined || gusta === undefined) return { error: `'pidio' and 'gusta': one of ${NIVELES.join(", ")}, or null` };
-  const porque = typeof d.porque === "string" ? d.porque.trim() : "";
+  const porque = "porque" in d ? (typeof d.porque === "string" ? d.porque.trim() : "") : (vigente?.porque ?? "");
   if (porque.length > MAX_PORQUE) return { error: `'porque': at most ${MAX_PORQUE} characters` };
   return { valoracion: { t: ahora.toISOString(), fichero: d.fichero, pidio, gusta, porque } };
 }
@@ -62,7 +70,7 @@ export function historial(contenido: string): Valoracion[] {
       const pidio = nivelDe(r.pidio);
       const gusta = nivelDe(r.gusta);
       if (!ficheroValido(r.fichero) || pidio === undefined || gusta === undefined) continue;
-      lineas.push({ t: String(r.t ?? ""), fichero: r.fichero, pidio, gusta, porque: typeof r.porque === "string" ? r.porque : "" });
+      lineas.push({ t: String(r.t ?? ""), fichero: r.fichero, pidio, gusta, porque: typeof r.porque === "string" ? r.porque : "", ...(typeof r.hash === "string" ? { hash: r.hash } : {}) });
     } catch {
       /* a line cut by a crash */
     }

@@ -33,6 +33,17 @@ const COSTE =
   "with your account: it bills its time whether the take is useful or not, failed and cancelled runs included, until you press Off. " +
   "A first run on a new machine also installs Stable Audio 3 and downloads its weights (~10 GB for medium).";
 
+const COSTE_PROPIO =
+  "Experimental: results vary from take to take. Free software provided as is, without any warranty (AGPL-3.0). It runs on your own " +
+  "server, on its CPU: nothing is billed. A first run there also installs Stable Audio 3 and downloads the model's weights.";
+
+/**
+ * Measured 29-Nov on 16 CPU threads, 8 steps, 30 s of audio. small-music: 86 s the whole run through the app (model load
+ * 45 s with its first download, generation 18 s; 12 s and 30 s on a later run). medium: generation 76 s, model load 128 s
+ * with its first download (8 GB).
+ */
+const AYUDA_TIEMPO_PROPIO = "On 16 CPU threads a 30 s take took about a minute with small-music and about two with medium, model loading included; a model's first run also downloads its weights.";
+
 /** Measured 8-Nov on an A10, medium, 8 steps: ~24 s per take of 30-120 s, model loading included. */
 const AYUDA_TIEMPO = "On an A10, medium took about 25 s per take, plus the machine's boot if it is off.";
 
@@ -175,6 +186,24 @@ export class VentanaStableAudio {
     return fila("Source", radios) + detalle;
   }
 
+  /** Where the run goes: the form's choice if the server still lists it, else the rented GPU. */
+  private get proveedor(): string {
+    const elegido = this.v.proveedor ?? "lambda";
+    const lista = this.gpu.estado?.proveedores ?? [];
+    return lista.length === 0 || lista.some((x) => x.id === elegido) ? elegido : "lambda";
+  }
+
+  private htmlProveedor(): string {
+    const lista = this.gpu.estado?.proveedores ?? [];
+    if (lista.length < 2) return "";
+    this.v.proveedor = this.proveedor;
+    const opciones = lista.map((x): [string, string] => [x.id, `${x.nombre}${x.sin_coste ? "" : " (rented GPU)"}${x.configurado ? "" : " · not set up"}`]);
+    const ayuda = this.proveedor === "servidor"
+      ? "On its CPU: no cost, and slower. It installs itself on the first run there, and each model downloads its weights the first time."
+      : "Every model. It bills by the hour until you press Off.";
+    return fila("Run on", this.selector("proveedor", opciones), ayuda);
+  }
+
   private htmlFormulario(): string {
     const t = this.tarea;
     const tareas = TAREAS.map((x) => `<label class="ace-opcion"><input type="radio" name="tarea" value="${x.id}"${x.id === t ? " checked" : ""}> ${x.etiqueta}</label>`).join("");
@@ -195,6 +224,7 @@ export class VentanaStableAudio {
       <div class="dialogo-cabeza"><strong>Stable Audio 3</strong><button type="button" class="icon" data-accion="cerrar" title="Close">✕</button></div>
       <p class="ace-nota">Instrumental music, single instruments and sound effects from a description. Heard: an instrumental industrial song sounded right at the default settings; at high CFG it saturated. It does not sing intelligible words. Free for commercial use under US$1M a year.</p>
       <div class="ace-cuerpo">
+        ${this.htmlProveedor()}
         ${fila("What", tareas, esc(TAREAS.find((x) => x.id === t)!.ayuda))}
         ${fila("Name", this.campo("nombre", "the take's file and track"))}
         ${t !== "texto" ? this.htmlFuente() : ""}
@@ -229,6 +259,8 @@ export class VentanaStableAudio {
     const p = this.parametros();
     const motivo = validarParametros(p);
     const notas = motivo ? [] : avisos(p);
+    const propio = this.proveedor === "servidor";
+    const lugar = this.gpu.estado?.proveedores?.find((x) => x.id === this.proveedor)?.nombre ?? "the rented GPU";
     const n = (nombre: string): string => `<input type="number" name="${nombre}" value="${esc(this.v[nombre] ?? "")}" step="any">`;
     const region =
       p.tarea === "repintar"
@@ -245,6 +277,7 @@ export class VentanaStableAudio {
       <div class="dialogo-cabeza"><strong>Stable Audio 3 · Review before running</strong><button type="button" class="icon" data-accion="cerrar" title="Close">✕</button></div>
       <p class="ace-nota">This is exactly what will be sent. Anything you change here is what the model receives.</p>
       <div class="ace-cuerpo">
+        ${fila("run on", `<code>${esc(lugar)}${propio ? " · CPU, no cost" : ""}</code>`)}
         ${fila("task", `<code>${esc(TAREAS.find((x) => x.id === p.tarea)!.etiqueta)}</code> · <code>${esc(p.modelo)}</code>`)}
         ${fila("name", `<code>${esc(p.nombre)}</code>`)}
         ${p.tarea !== "texto" ? fila("source", `<code>${esc(this.preparado?.descripcion ?? "")}</code>`) : ""}
@@ -264,8 +297,8 @@ export class VentanaStableAudio {
       </div>
       ${notas.length ? `<ul class="ace-nota">${notas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
       <p class="ace-aviso-coste"><strong>Licence.</strong> ${esc(LICENCIA)}</p>
-      <p class="ace-aviso-coste"><strong>No warranty.</strong> ${esc(COSTE)}</p>
-      <p class="ace-nota">${esc(AYUDA_TIEMPO)} The Hugging Face token saved in Settings is copied to the GPU, never into the recipe.</p>
+      <p class="ace-aviso-coste"><strong>No warranty.</strong> ${esc(propio ? COSTE_PROPIO : COSTE)}</p>
+      <p class="ace-nota">${esc(propio ? AYUDA_TIEMPO_PROPIO : AYUDA_TIEMPO)} The Hugging Face token saved in Settings is copied to the machine that runs it, never into the recipe.</p>
       <p class="ace-error">${esc(motivo ?? this.mensaje)}</p>
       <div class="dialogo-acciones">
         <button type="button" data-accion="volver">Back</button>
@@ -348,6 +381,9 @@ export class VentanaStableAudio {
       }
       if (this.vista === "review") this.refrescarRevision();
       else this.pintar();
+    } else if (el.name === "proveedor") {
+      this.v.proveedor = el.value;
+      this.pintar();
     } else if (el.name === "tipo" || el.name === "unidad" || el.name === "sampler") {
       if (el.name === "unidad" && el.value !== this.v.unidad) {
         // Keep the same length when switching the unit.
@@ -413,19 +449,21 @@ export class VentanaStableAudio {
 
   private async lanzar(): Promise<void> {
     const p = this.parametros();
+    const proveedor = this.proveedor;
+    const propio = proveedor === "servidor";
     if (validarParametros(p) || this.enMarcha || !this.preparado) return;
     // Marked at once: a second click on Run while the server answers does nothing (a double click could pay two runs).
     this.enMarcha = true;
     this.mensaje = "";
     const proyecto = this.a.proyecto();
     const carpeta = proyecto ? carpetaDeProyecto(proyecto) : this.preparado.carpeta || (await this.a.carpetaParaNuevo(p.nombre));
-    const receta = { modulo: "stableaudio", parametros: parametrosParaEnviar(p), fuente: { descripcion: this.preparado.descripcion }, entrega: { inicioCompas: 1 } };
+    const receta = { modulo: "stableaudio", proveedor, parametros: parametrosParaEnviar(p), fuente: { descripcion: this.preparado.descripcion }, entrega: { inicioCompas: 1 } };
     const control = new AbortController();
     const etiqueta = `Stable Audio “${p.nombre}”`;
     // The window waits for the server's answer and closes only if it accepts: a refusal is said here, the form kept.
     let cuerpo: ReadableStream<Uint8Array>;
     try {
-      cuerpo = await iniciarEnGpu({ script: "generar_stableaudio.py", nombre: p.nombre, receta, entradas: p.audio ? [p.audio] : [], carpeta, senal: control.signal });
+      cuerpo = await iniciarEnGpu({ proveedor, script: "generar_stableaudio.py", nombre: p.nombre, receta, entradas: p.audio ? [p.audio] : [], carpeta, senal: control.signal });
     } catch (error) {
       this.enMarcha = false;
       this.mensaje = `The server did not start the run: ${error instanceof Error ? error.message : String(error)}`;
@@ -447,7 +485,7 @@ export class VentanaStableAudio {
         return;
       }
       if (r.traida_fallo) {
-        this.a.avisos.error(`${etiqueta} finished, but ${r.traida_fallo}. The files are on the instance until it is shut down.`);
+        this.a.avisos.error(`${etiqueta} finished, but ${r.traida_fallo}. The files are on ${propio ? "the server" : "the instance until it is shut down"}.`);
         return;
       }
       // A transformation repeats its source, and takes after the first would all sound at once: they come in muted.
@@ -461,7 +499,7 @@ export class VentanaStableAudio {
           `Recipe: generado/${p.nombre}.lineage.json. Nobody has heard it yet.`,
       );
     } catch (error) {
-      if (control.signal.aborted) this.a.avisos.info(`${etiqueta} cancelled: no track was added. The GPU stays on until you press Off.`);
+      if (control.signal.aborted) this.a.avisos.info(`${etiqueta} cancelled: no track was added.${propio ? "" : " The GPU stays on until you press Off."}`);
       else this.a.avisos.error(`${etiqueta}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.enMarcha = false;

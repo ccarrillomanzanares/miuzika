@@ -13,8 +13,11 @@ import { Cancelado } from "../gpu/proveedor.ts";
 import { mensajeDe, rutaJson } from "../ruta.ts";
 import { leerTokenHf } from "../config-proveedores.ts";
 import { choqueDeNombre } from "../nombres-toma.ts";
+import { PROVEEDORES_GPU } from "../../src/core/proveedores-gpu.ts";
 
 interface PeticionEjecutar {
+  /** Where to run: a provider of src/core/proveedores-gpu.ts. Absent = the rented GPU, as before there were two. */
+  proveedor?: string;
   script?: string;
   nombre?: string;
   receta?: { parametros?: unknown };
@@ -39,14 +42,21 @@ export function rutasGpu(server: ViteDevServer, ctx: Contexto): void {
   server.middlewares.use(
     "/api/gpu/estado",
     rutaJson({ metodo: "GET" }, async ({ res }) => {
+      // Every place a module can run, for its "Run on" row. The rest of the answer is the rented GPU alone:
+      // the header's counter and its Off button are for the machine that bills.
+      const proveedores = PROVEEDORES_GPU.map((p) => {
+        const propio = gpuActual(p.id);
+        return { id: p.id, nombre: p.nombre, configurado: propio.gpu !== null, faltan: propio.faltan, sin_coste: propio.gpu?.sinCoste ?? p.id !== "lambda" };
+      });
       const { gpu, faltan } = gpuActual();
       if (gpu === null) {
-        responderJson(res, 200, { configurado: false, faltan });
+        responderJson(res, 200, { configurado: false, faltan, proveedores });
         return;
       }
       const e = await gpu.estado();
       responderJson(res, 200, {
         configurado: true,
+        proveedores,
         ssh: e.ssh,
         precio_hora: e.precioHora,
         moneda: e.moneda,
@@ -123,14 +133,18 @@ export function rutasGpu(server: ViteDevServer, ctx: Contexto): void {
   server.middlewares.use(
     "/api/gpu/ejecutar",
     rutaJson<PeticionEjecutar>({ metodo: "POST", limite: 1024 * 1024 }, ({ req, res, datos }) => {
-      const { gpu, faltan } = gpuActual();
+      const { gpu, faltan } = gpuActual(typeof datos.proveedor === "string" && datos.proveedor !== "" ? datos.proveedor : "lambda");
       if (gpu === null) {
-        responderJson(res, 400, { error: `GPU not available: ${faltan.join(", ")}` });
+        responderJson(res, 400, { error: `Not available: ${faltan.join(", ")}` });
         return;
       }
       const slug = slugProyecto(req.headers["x-miuzika-proyecto"]);
       const script = datos.script ?? "";
       const nombre = datos.nombre ?? "";
+      if (!gpu.admite(script)) {
+        responderJson(res, 400, { error: `${gpu.nombre} cannot run gpu/${script}` });
+        return;
+      }
       if (!NOMBRE_VALIDO.test(script) || !script.endsWith(".py") || !existsSync(resolve(carpetaTrabajo, "gpu", script))) {
         responderJson(res, 404, { error: `gpu/${script} does not exist` });
         return;
@@ -198,7 +212,7 @@ export function rutasGpu(server: ViteDevServer, ctx: Contexto): void {
           senal: corte.signal,
           scriptRel: `gpu/${script}`,
           argumentos: ["--parametros", relative(carpeta, ficheroReceta).split(sep).join("/")],
-          segundos: Math.min(Math.max(datos.timeout_segundos ?? 1800, 1), 1800),
+          segundos: Math.min(Math.max(datos.timeout_segundos ?? gpu.segundosMaximos, 1), gpu.segundosMaximos),
           carpetaTrabajo,
           slug,
           entradas,
@@ -209,7 +223,7 @@ export function rutasGpu(server: ViteDevServer, ctx: Contexto): void {
           },
         })
         .then((r) => {
-          anotarGpu({ tool: "gpu_ejecutar", script, nombre, codigo: r.codigo, ms: r.ms, traidos: r.traidos, salida: r.salida.slice(-600), errores: r.errores.slice(-600) });
+          anotarGpu({ tool: "gpu_ejecutar", proveedor: gpu.id, script, nombre, codigo: r.codigo, ms: r.ms, traidos: r.traidos, salida: r.salida.slice(-600), errores: r.errores.slice(-600) });
           linea({
             resultado: {
               ok: r.ok,

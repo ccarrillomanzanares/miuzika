@@ -49,9 +49,26 @@ export interface Instancia {
   gastado: number;
 }
 
+/**
+ * What ssh needs to reach a machine and where the work goes on it. A Lambda instance: a key file, a user and the
+ * address the provider gave. A server of the user's own (server/gpu/servidor.ts): neither key nor user, because
+ * its address is a name ssh's own config already knows, and its own folder, since that machine is shared.
+ */
+export interface DestinoSsh {
+  /** Private key file; "" leaves the key to ssh's own config. */
+  sshKey: string;
+  /** "" when the address already carries the user (an alias of ~/.ssh/config, or user@host). */
+  usuario: string;
+  /** Folder under the remote home where workspace/ is replicated. Plain characters: it goes into command lines. */
+  remoto?: string;
+}
+
 const BASE = "https://cloud.lambda.ai/api/v1";
 /** Instance folder where workspace/ is replicated. */
 const REMOTO = "miuzika";
+const remotoDe = (d: DestinoSsh): string => d.remoto ?? REMOTO;
+const claveDe = (d: DestinoSsh): string[] => (d.sshKey ? ["-i", d.sshKey] : []);
+const direccionDe = (d: DestinoSsh, ip: string): string => (d.usuario ? `${d.usuario}@${ip}` : ip);
 /** Above this, a project file is not uploaded (stems, masters...). */
 const MAX_SUBIDA = 50 * 1024 * 1024;
 
@@ -333,9 +350,11 @@ async function correrComando(
   return { codigo: r.codigo, salida: r.salida, errores: r.errores };
 }
 
-const opcionesSsh = (cfg: ConfigLambda): string[] => [
-  "-i",
-  cfg.sshKey,
+const opcionesSsh = (cfg: DestinoSsh): string[] => [
+  ...claveDe(cfg),
+  // A machine that would ask for a password fails at once instead of hanging until the time limit.
+  "-o",
+  "BatchMode=yes",
   "-o",
   "StrictHostKeyChecking=accept-new",
   "-o",
@@ -355,7 +374,7 @@ const opcionesSsh = (cfg: ConfigLambda): string[] => [
  * right after. Three tries instead of two: the commands are idempotent (mkdir -p, touch, find).
  */
 export async function sshControl(
-  cfg: ConfigLambda,
+  cfg: DestinoSsh,
   ip: string,
   comando: string,
   senal?: AbortSignal,
@@ -379,17 +398,17 @@ export function patronDeScript(script: string): string {
 }
 
 export function ssh(
-  cfg: ConfigLambda,
+  cfg: DestinoSsh,
   ip: string,
   comando: string,
   segundos = 300,
   senal?: AbortSignal,
 ): Promise<{ codigo: number | null; salida: string; errores: string }> {
-  return correrComando("ssh", [...opcionesSsh(cfg), `${cfg.usuario}@${ip}`, comando], segundos, senal);
+  return correrComando("ssh", [...opcionesSsh(cfg), direccionDe(cfg, ip), comando], segundos, senal);
 }
 
 function scp(
-  cfg: ConfigLambda,
+  cfg: DestinoSsh,
   ip: string,
   locales: string[],
   destinoRemoto: string,
@@ -398,8 +417,8 @@ function scp(
 ): Promise<{ codigo: number | null; salida: string; errores: string }> {
   return correrComando(
     "scp",
-    ["-q", "-r", "-i", cfg.sshKey, "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
-      ...locales, `${cfg.usuario}@${ip}:${destinoRemoto}`],
+    ["-q", "-r", ...claveDe(cfg), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
+      ...locales, `${direccionDe(cfg, ip)}:${destinoRemoto}`],
     segundos,
     senal,
   );
@@ -424,11 +443,17 @@ const comillas = (texto: string): string => `'${texto.replace(/'/g, `'\\''`)}'`;
  * 518 s, against 22 s for 28 files the night before, when no WAV existed yet.
  */
 const CARPETAS_NO_SINCRONIZADAS = new Set(["salida", "__pycache__", "entrada", "generado", "versiones", "trayectorias", ".cache"]);
+/**
+ * Files of the project root that stay on this machine (bug 56): the ratings, whose reasons are the user's own
+ * words, and the analyses. No script on the instance reads either, and both went up with every run.
+ */
+const FICHEROS_NO_SINCRONIZADOS = new Set(["valoraciones.jsonl", "analisis.json"]);
 const EXTENSIONES_AUDIO = /\.(wav|flac|mp3|ogg|aif|aiff|m4a)$/i;
 
 /** Does a project file travel with the sync? Path relative to the project folder, "/" separated. */
 export function seSincroniza(relativo: string, bytes: number): boolean {
   const partes = relativo.split("/");
+  if (FICHEROS_NO_SINCRONIZADOS.has(relativo)) return false;
   if (partes.slice(0, -1).some((c) => CARPETAS_NO_SINCRONIZADAS.has(c))) return false;
   if (EXTENSIONES_AUDIO.test(partes[partes.length - 1] ?? "")) return false;
   return bytes <= MAX_SUBIDA;
@@ -485,7 +510,7 @@ export function planDeEntradas(
 }
 
 async function subirEntradas(
-  cfg: ConfigLambda,
+  cfg: DestinoSsh,
   ip: string,
   carpetaProyecto: string,
   slug: string,
@@ -494,7 +519,7 @@ async function subirEntradas(
 ): Promise<{ codigo: number | null; errores: string }> {
   const plan = planDeEntradas(carpetaProyecto, entradas);
   if ("error" in plan) return { codigo: 1, errores: plan.error };
-  const base = `${REMOTO}/proyectos/${slug}`;
+  const base = `${remotoDe(cfg)}/proyectos/${slug}`;
   const porCarpeta = new Map<string, string[]>();
   for (const { local, remoto } of plan) {
     const carpeta = remoto.includes("/") ? remoto.slice(0, remoto.lastIndexOf("/")) : "";
@@ -513,12 +538,13 @@ async function subirEntradas(
 
 /** Replicates engine + project on the instance. */
 export async function sincronizar(
-  cfg: ConfigLambda,
+  cfg: DestinoSsh,
   ip: string,
   carpetaTrabajo: string,
   slug: string,
   senal?: AbortSignal,
 ): Promise<{ codigo: number | null; errores: string; ficheros: number }> {
+  const REMOTO = remotoDe(cfg);
   const dirs = [
     `${REMOTO}/codigo`,
     `${REMOTO}/gpu`,
@@ -569,11 +595,12 @@ export function listadoFallido(r: { codigo: number | null; errores: string }): b
 }
 
 async function traerNuevos(
-  cfg: ConfigLambda,
+  cfg: DestinoSsh,
   ip: string,
   carpetaTrabajo: string,
   slug: string,
 ): Promise<{ traidos: string[]; errores: string; fallo: string }> {
+  const REMOTO = remotoDe(cfg);
   const rutaRemota = `~/${REMOTO}/proyectos/${slug}`;
   const lista = await sshControl(
     cfg,
@@ -603,7 +630,7 @@ async function traerNuevos(
     mkdirSync(dirname(destinoLocal), { recursive: true });
     const clave = dirname(destinoLocal);
     const listaDestino = porDestino.get(clave) ?? [];
-    listaDestino.push(`${cfg.usuario}@${ip}:${rutaRemota}/${rel}`);
+    listaDestino.push(`${direccionDe(cfg, ip)}:${rutaRemota}/${rel}`);
     porDestino.set(clave, listaDestino);
   }
   const traidos: string[] = [];
@@ -611,7 +638,7 @@ async function traerNuevos(
   for (const [destino, fuentes] of porDestino) {
     const r = await correrComando(
       "scp",
-      ["-q", "-i", cfg.sshKey, "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
+      ["-q", ...claveDe(cfg), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
         ...fuentes, destino],
       600,
     );
@@ -640,10 +667,15 @@ export interface PeticionLambda {
    * line or into a log: it travels in a temporary local file by scp, which is deleted at once.
    */
   secretos?: { remoto: string; contenido: string }[];
+  /**
+   * Variables set for the script on the machine: where things are installed there, which only its provider knows.
+   * Names in capitals and plain values, since both go into the command line.
+   */
+  entorno?: Record<string, string>;
 }
 
 /** Writes each secret on the instance. Returns an error text, or "" when all went well. */
-async function escribirSecretos(cfg: ConfigLambda, ip: string, secretos: { remoto: string; contenido: string }[], senal?: AbortSignal): Promise<string> {
+async function escribirSecretos(cfg: DestinoSsh, ip: string, secretos: { remoto: string; contenido: string }[], senal?: AbortSignal): Promise<string> {
   for (const s of secretos) {
     if (!/^[A-Za-z0-9._/-]+$/.test(s.remoto) || s.remoto.includes("..")) return `bad secret path ${s.remoto}`;
     const dir = s.remoto.includes("/") ? s.remoto.slice(0, s.remoto.lastIndexOf("/")) : ".";
@@ -663,8 +695,18 @@ async function escribirSecretos(cfg: ConfigLambda, ip: string, secretos: { remot
   return "";
 }
 
-export async function ejecutarEnLambda(
-  cfg: ConfigLambda,
+export async function ejecutarEnLambda(cfg: ConfigLambda, p: PeticionLambda): ReturnType<typeof ejecutarEnMaquina> {
+  const arranque = await encender(cfg, p.aviso, p.senal);
+  return ejecutarEnMaquina(cfg, { id: arranque.id, ip: arranque.ip, nota: arranque.reutilizada ? "reused instance" : "new instance" }, p);
+}
+
+/**
+ * The run itself on a machine that is already on: upload, run, bring the new files back. Split from
+ * `ejecutarEnLambda` so a server of the user's own takes the same path as a rented instance, minus the boot.
+ */
+export async function ejecutarEnMaquina(
+  cfg: DestinoSsh,
+  arranque: { id: string; ip: string; nota: string },
   p: PeticionLambda,
 ): Promise<{
   ok: boolean;
@@ -680,7 +722,11 @@ export async function ejecutarEnLambda(
   traidaFallo: string;
 }> {
   const t0 = Date.now();
-  const arranque = await encender(cfg, p.aviso, p.senal);
+  const REMOTO = remotoDe(cfg);
+  for (const [nombre, valor] of Object.entries(p.entorno ?? {})) {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(nombre) || !/^[A-Za-z0-9._/~-]*$/.test(valor)) throw new Error(`bad variable for the script: ${nombre}`);
+  }
+  const entorno = Object.entries(p.entorno ?? {}).map(([nombre, valor]) => `${nombre}=${valor} `).join("");
   const sinc = await sincronizar(cfg, arranque.ip, p.carpetaTrabajo, p.slug, p.senal);
   comprobarCancelado(p.senal);
   if (sinc.codigo !== 0) {
@@ -728,7 +774,7 @@ export async function ejecutarEnLambda(
   const args = p.argumentos.map(comillas).join(" ");
   const comando =
     `cd ~/${REMOTO}/proyectos/${p.slug} && ` +
-    `PYTHONPATH=~/${REMOTO}/codigo PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 ` +
+    `PYTHONPATH=~/${REMOTO}/codigo PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 ${entorno}` +
     `timeout -k 5 ${p.segundos} python3 -u ${comillas(script)} ${args}`;
 
   comprobarCancelado(p.senal);
@@ -751,7 +797,7 @@ export async function ejecutarEnLambda(
     errores: r.errores + traida.errores,
     ms: Date.now() - t0,
     traidos: traida.traidos,
-    nota: arranque.reutilizada ? "reused instance" : "new instance",
+    nota: arranque.nota,
     traidaFallo: traida.fallo,
   };
 }

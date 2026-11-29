@@ -5,7 +5,6 @@
  */
 
 import {
-  LMS,
   PISTAS_MODELO,
   camposDe,
   estimar,
@@ -14,6 +13,7 @@ import {
   leerResultado,
   letraPropuesta,
   modelosPara,
+  motorDe,
   nombreDeArchivo,
   nombreLibre,
   parametrosParaEnviar,
@@ -72,8 +72,11 @@ const EXPECTATIVAS: Record<Tarea, string> = {
  * WARRANTY; this says what that means here. 8-Nov, the user: keep saying it is experimental and that rented
  * GPU time may not be productive (the best recipe so far kept 2 takes of 4).
  */
-const SIN_GARANTIA =
-  "Experimental: results vary from take to take, and many takes may be needed before one is useful. This is free software provided as is, without any warranty (AGPL-3.0). No result is guaranteed: the same request can give a good take, the wrong instrument or near silence. The GPU is rented from a provider with your account: it bills the machine's time whether the take is useful or not, failed and cancelled runs included, and keeps billing until you press Off. Every cost is yours.";
+const SIN_RESULTADO =
+  "Experimental: results vary from take to take, and many takes may be needed before one is useful. This is free software provided as is, without any warranty (AGPL-3.0). No result is guaranteed: the same request can give a good take, the wrong instrument or near silence.";
+const SIN_GARANTIA = `${SIN_RESULTADO} The GPU is rented from a provider with your account: it bills the machine's time whether the take is useful or not, failed and cancelled runs included, and keeps billing until you press Off. Every cost is yours.`;
+/** On a machine of the user's own nothing bills: only the first half applies. */
+const SIN_GARANTIA_PROPIO = `${SIN_RESULTADO} It runs on your own server: nothing is billed, and the machine is busy while it lasts.`;
 /** Only the Track tab (lego and complete): the short ending was measured on lego. */
 const conMargen = (tarea: Tarea): boolean => tarea === "complete" || tarea === "lego";
 /**
@@ -111,6 +114,8 @@ interface TomaGuardada {
   nombre: string;
   receta: {
     modulo?: string;
+    /** Where it ran; absent in takes from before there were two places: the rented GPU. */
+    proveedor?: string;
     parametros: Partial<Parametros>;
     fuente?: { descripcion?: string };
     entrega?: { inicioCompas?: number; compases?: number | null; margen?: number; bpmProyecto?: number | null; tonalidad?: string };
@@ -209,6 +214,11 @@ export class VentanaAceStep {
   /** Only its own line: repainting the window would take the focus from whoever is typing. */
   private pintarVersion(): void {
     const zona = this.dialogo.querySelector<HTMLElement>("[data-version]");
+    // The pinned version is upstream's Python on the rented GPU; the own server runs what is built on it.
+    if (zona && this.vista === "review" && this.proveedor === "servidor") {
+      zona.textContent = "";
+      return;
+    }
     const aviso = avisoDeVersion(this.upstream);
     if (!zona || !aviso) return;
     zona.textContent = aviso.texto;
@@ -235,6 +245,24 @@ export class VentanaAceStep {
     return !p || p.tracks.length === 0;
   }
 
+  /** Where the run goes: a repeated take's own place, else the form's choice, else the rented GPU. */
+  private get proveedor(): string {
+    const elegido = this.cargada ? (this.cargada.receta.proveedor ?? "lambda") : (this.v.proveedor ?? "lambda");
+    const lista = this.gpu.estado?.proveedores ?? [];
+    return lista.length === 0 || lista.some((x) => x.id === elegido) ? elegido : "lambda";
+  }
+
+  private htmlProveedor(): string {
+    const lista = this.gpu.estado?.proveedores ?? [];
+    if (lista.length < 2) return "";
+    const opciones = lista.map((x): [string, string] => [x.id, `${x.nombre}${x.sin_coste ? "" : " (rented GPU)"}${x.configurado ? "" : " · not set up"}`]);
+    const motor = motorDe(this.proveedor);
+    const ayuda = this.proveedor === "servidor"
+      ? `${motor.nombre}: another build of ACE-Step, so the same recipe does not give the same audio as on the rented GPU. No cost, and minutes per take. Song and Transform (cover, repaint) with ${motor.modelos.join(" or ")}.`
+      : "Every model and every task. It bills by the hour until you press Off.";
+    return this.fila("Run on", this.selector("proveedor", opciones, this.proveedor), ayuda);
+  }
+
   private tareaDelFormulario(): Tarea {
     if (this.pestana === "song") return "text2music";
     if (this.pestana === "track") return this.v.modoPista === "complete" ? "complete" : "lego";
@@ -249,7 +277,8 @@ export class VentanaAceStep {
   }
 
   private modeloDelFormulario(tarea: Tarea): string {
-    const validos = modelosPara(tarea).map((m) => m.nombre);
+    const validos = modelosPara(tarea, this.proveedor).map((m) => m.nombre);
+    if (validos.length === 0) return "";
     if (this.v.modelo && validos.includes(this.v.modelo)) return this.v.modelo;
     // Lego: the small base model is the one whose takes were heard to fit (15-Nov; guitars on 7-Nov too).
     if (tarea === "lego" && validos.includes("acestep-v15-base")) return "acestep-v15-base";
@@ -318,7 +347,7 @@ export class VentanaAceStep {
       compas: this.v.compas ?? "",
       semilla: numero(this.v.semilla) ?? -1,
       variantes: numero(this.v.variantes) ?? 1,
-      ...valoresDeModelo(tarea, modelo),
+      ...valoresDeModelo(tarea, modelo, this.proveedor),
       fuerza: tarea.startsWith("cover") ? (numero(this.v.fuerza) ?? 1) : null,
       desde: this.fuente?.desde ?? null,
       hasta: this.fuente?.hasta ?? null,
@@ -370,7 +399,7 @@ export class VentanaAceStep {
             ? "Empty: nothing is sent and the model decides. The first generation sets the project's tempo and key."
             : "Sent to the model. The project keeps its own tempo.",
       ) +
-      this.fila("Model", this.selector("modelo", modelosPara(tarea).map((m): [string, string] => [m.nombre, m.nombre]), modelo)) +
+      this.fila("Model", this.selector("modelo", modelosPara(tarea, this.proveedor).map((m): [string, string] => [m.nombre, m.nombre]), modelo)) +
       this.fila("Takes", this.num("variantes", 1, 8, "1", "1")) +
       this.fila("Seed", this.num("semilla", -1, 4294967295, "random", "1"))
     );
@@ -441,6 +470,10 @@ export class VentanaAceStep {
         this.htmlComun("text2music", { requiereTempo: false })
       );
     }
+    const motor = motorDe(this.proveedor);
+    if (this.pestana === "track" && !motor.tareas.includes("lego")) {
+      return `<p class="ace-nota">${esc(motor.nombre)} has no model for a track made from the others (lego, complete): they need a base model. Choose the rented GPU in “Run on” for this tab.</p>`;
+    }
     if (this.pestana === "track") {
       const tarea = this.tareaDelFormulario();
       const modo = this.fila(
@@ -464,13 +497,16 @@ export class VentanaAceStep {
         this.htmlComun(tarea, { requiereTempo: this.vacio })
       );
     }
-    const tarea = this.tareaDelFormulario();
-    const opciones: [string, string][] = [
+    const todas: [Tarea, string][] = [
       ["cover", "cover: the source regenerated"],
       ["cover-nofsq", "cover-nofsq: undocumented variant"],
       ["repaint", "repaint: redo some bars"],
       ["extract", "extract: pull one instrument out"],
     ];
+    const opciones = todas.filter(([t]) => motor.tareas.includes(t));
+    // A task kept from the other place that this one does not have falls back to the first it does.
+    if (!opciones.some(([t]) => t === this.tareaDelFormulario())) this.v.transformar = opciones[0]![0];
+    const tarea = this.tareaDelFormulario();
     return (
       nombre +
       this.fila("Task", this.selector("transformar", opciones, tarea)) +
@@ -504,7 +540,7 @@ export class VentanaAceStep {
       <div class="dialogo-cabeza"><strong>ACE-Step</strong><button type="button" class="icon" data-accion="cerrar" title="Close">✕</button></div>
       <p class="ace-nota" data-version></p>
       <div class="ace-tabs">${tab("song", "Song")}${tab("track", "Track")}${tab("transform", "Transform")}</div>
-      <div class="ace-cuerpo">${this.htmlPestana()}${this.htmlTomas()}</div>
+      <div class="ace-cuerpo">${this.htmlProveedor()}${this.htmlPestana()}${this.htmlTomas()}</div>
       ${this.mensaje ? `<p class="ace-error">${esc(this.mensaje)}</p>` : ""}
       <div class="dialogo-acciones"><button type="button" data-accion="cerrar">Close</button><button type="button" class="primario" data-accion="revisar"${this.ocupada ? " disabled" : ""}>${this.ocupada ? "Preparing…" : "Review…"}</button></div>`;
   }
@@ -512,6 +548,10 @@ export class VentanaAceStep {
   private htmlRevision(): string {
     const p = this.parametros();
     const c = camposDe(p.tarea);
+    const motor = motorDe(this.proveedor);
+    const lugar = this.gpu.estado?.proveedores?.find((x) => x.id === this.proveedor)?.nombre ?? "the rented GPU";
+    // A field this generator has no place for is not shown: it would not be sent.
+    const tiene = (k: keyof Parametros): boolean => !motor.sinCampos.includes(k);
     const t = (k: keyof Parametros, v: unknown): string => `<input data-param="${k}" value="${esc(v === null || v === undefined ? "" : String(v))}">`;
     const n = (k: keyof Parametros, v: number | null): string => `<input class="corto" data-param="${k}" data-tipo="numero" type="number" step="any" value="${v ?? ""}">`;
     const s = (k: keyof Parametros, opciones: string[], v: string): string => `<select data-param="${k}">${opciones.map((o) => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
@@ -523,8 +563,9 @@ export class VentanaAceStep {
       <p class="ace-nota" data-version></p>
       <p class="ace-nota">This is exactly what will be sent. Anything you change here is what the model receives.</p>
       <div class="ace-cuerpo">
+        ${this.fila("run on", `<code>${esc(lugar)} · ${esc(motor.nombre)}</code>`)}
         ${this.fila("task", `<code>${esc(p.tarea)}</code>`)}
-        ${this.fila("model", s("modelo", modelosPara(p.tarea).map((m) => m.nombre), p.modelo))}
+        ${this.fila("model", s("modelo", modelosPara(p.tarea, this.proveedor).map((m) => m.nombre), p.modelo))}
         ${this.fila("name", t("nombre", p.nombre))}
         ${p.tarea === "extract" ? "" : this.fila("caption", `${areaDeTexto('data-param="prompt"', 3, p.prompt)}<small data-cuenta>${p.prompt.length}/512</small>`)}
         ${this.fila("lyrics", areaDeTexto('data-param="letra"', 4, p.letra))}
@@ -541,15 +582,15 @@ export class VentanaAceStep {
         ${this.fila("takes", n("variantes", p.variantes))}
         ${this.fila("seed", n("semilla", p.semilla), "-1 = random")}
         ${this.fila("steps", n("pasos", p.pasos))}
-        ${this.fila("guidance", n("guia", p.guia), "The handler forces 1.0 on turbo.")}
+        ${this.fila("guidance", n("guia", p.guia), tiene("instruccion") ? "The handler forces 1.0 on turbo." : "Above 1 the model runs twice per step: about twice the time.")}
         ${this.fila("shift", n("shift", p.shift))}
-        ${p.tarea === "lego" || p.tarea === "complete" ? this.fila("ADG", `<label class="ace-opcion"><input type="checkbox" data-param="adg" data-tipo="booleano"${p.adg ? " checked" : ""}> adaptive dual guidance</label>`, "Base models only.") : ""}
-        ${c.lm ? this.fila("LM", s("lm", [...LMS], p.lm), "ACE-Step's own language model: it plans the song from the caption. “none” skips it.") : ""}
-        ${this.fila("normalize", `<label class="ace-opcion"><input type="checkbox" data-param="normalizar" data-tipo="booleano"${p.normalizar ? " checked" : ""}> to -1 dBFS</label>`)}
-        ${this.fila("instruction", t("instruccion", p.instruccion))}
+        ${tiene("adg") && (p.tarea === "lego" || p.tarea === "complete") ? this.fila("ADG", `<label class="ace-opcion"><input type="checkbox" data-param="adg" data-tipo="booleano"${p.adg ? " checked" : ""}> adaptive dual guidance</label>`, "Base models only.") : ""}
+        ${c.lm ? this.fila("LM", s("lm", [...motor.lms], p.lm), "ACE-Step's own language model: it plans the song from the caption. “none” skips it.") : ""}
+        ${tiene("normalizar") ? this.fila("normalize", `<label class="ace-opcion"><input type="checkbox" data-param="normalizar" data-tipo="booleano"${p.normalizar ? " checked" : ""}> to -1 dBFS</label>`) : ""}
+        ${tiene("instruccion") ? this.fila("instruction", t("instruccion", p.instruccion)) : ""}
       </div>
       <p class="ace-nota">${esc(EXPECTATIVAS[p.tarea])}</p>
-      <p class="ace-aviso-coste"><strong>No warranty.</strong> ${esc(SIN_GARANTIA)}</p>
+      <p class="ace-aviso-coste"><strong>No warranty.</strong> ${esc(this.proveedor === "servidor" ? SIN_GARANTIA_PROPIO : SIN_GARANTIA)}</p>
       <p class="ace-estimacion" data-estimacion></p>
       <p class="ace-error" data-error></p>
       <div class="dialogo-acciones">
@@ -598,13 +639,20 @@ export class VentanaAceStep {
     const error = this.dialogo.querySelector<HTMLElement>("[data-error]");
     const boton = this.dialogo.querySelector<HTMLButtonElement>('[data-accion="lanzar"]');
     if (!zona || !error || !boton) return;
-    const est = estimar(p, { encendida: e?.activo === true, precioHora: e?.precio_hora ?? null }, this.cargada ? 0 : (this.fuente?.bytes ?? 0));
-    const rate = e?.configurado ? `${e.tipo} on ${e.proveedor}, ${e.precio_hora} $/h` : "no GPU configured";
-    zona.textContent = `Run on: ${rate} · Estimated ~${formatoDuracion(est.segundos)}${est.coste === null ? "" : `, ~${est.coste.toFixed(2)} $`} (${est.detalle.join(", ")}). Based on runs on an A10: a guide, not a promise. The machine stays on after the run until you press Off.`;
-    let motivo = validarParametros(p);
-    if (!motivo && !e?.configurado) motivo = `The GPU is not configured. Missing in Settings: ${(e?.faltan ?? ["its keys"]).join(", ")}.`;
+    const est = estimar(p, { encendida: e?.activo === true, precioHora: e?.precio_hora ?? null }, this.cargada ? 0 : (this.fuente?.bytes ?? 0), this.proveedor);
+    const propio = this.proveedor === "servidor";
+    const lugar = e?.proveedores?.find((x) => x.id === this.proveedor);
+    // Before the server listed its providers there was only the rented GPU, whose state is the answer itself.
+    const configurado = lugar ? lugar.configurado : e?.configurado === true;
+    const faltan = lugar ? lugar.faltan : (e?.faltan ?? ["its keys"]);
+    const rate = propio ? `${lugar?.nombre ?? "own server"}, no cost` : e?.configurado ? `${e.tipo} on ${e.proveedor}, ${e.precio_hora} $/h` : "no GPU configured";
+    zona.textContent =
+      `Run on: ${rate} · Estimated ~${formatoDuracion(est.segundos)}${est.coste === null ? "" : `, ~${est.coste.toFixed(2)} $`} (${est.detalle.join(", ")}). ` +
+      (propio ? "Based on one run on 16 CPU threads: a guide, not a promise. Nothing is billed." : "Based on runs on an A10: a guide, not a promise. The machine stays on after the run until you press Off.");
+    let motivo = validarParametros(p, this.proveedor);
+    if (!motivo && !configurado) motivo = `${propio ? "The server" : "The GPU"} is not configured. Missing in Settings: ${faltan.join(", ")}.`;
     const ajustes = this.dialogo.querySelector<HTMLButtonElement>('[data-accion="ajustes"]');
-    if (ajustes) ajustes.hidden = e?.configurado === true;
+    if (ajustes) ajustes.hidden = configurado;
     if (!motivo && e?.ssh && !e.ssh.ok) motivo = "ssh is not on the server's PATH.";
     if (!motivo && this.enMarcha) motivo = "There is a run in progress: wait for it, or cancel it from the top bar.";
     // The server's refusal of the last Run is shown but does not lock Run: after changing the name it can be tried again.
@@ -674,7 +722,7 @@ export class VentanaAceStep {
     if (!el.name) return;
     this.v[el.name] = el.value;
     // These change which fields apply. The rest repaint nothing, so typing keeps its focus.
-    if (["tipoFuente", "modoPista", "transformar", "instrumento", "instrumentoLego"].includes(el.name)) {
+    if (["proveedor", "tipoFuente", "modoPista", "transformar", "instrumento", "instrumentoLego"].includes(el.name)) {
       this.editados = {};
       this.pintar();
     }
@@ -750,6 +798,12 @@ export class VentanaAceStep {
   private async revisar(): Promise<void> {
     this.mensaje = "";
     this.rechazo = "";
+    // Said before anything is rendered or uploaded for a task this place does not have.
+    if (!motorDe(this.proveedor).tareas.includes(this.tareaDelFormulario())) {
+      this.mensaje = `${motorDe(this.proveedor).nombre} is not set up for ${this.tareaDelFormulario()}: choose the rented GPU in “Run on”.`;
+      this.pintar();
+      return;
+    }
     this.ocupada = true;
     this.pintar();
     try {
@@ -865,7 +919,11 @@ export class VentanaAceStep {
 
   private async lanzar(): Promise<void> {
     const p = this.parametros();
-    const motivo = validarParametros(p);
+    // Read once: the form is reset below, and a repeated take's place goes with it.
+    const proveedor = this.proveedor;
+    const motor = motorDe(proveedor);
+    const propio = proveedor === "servidor";
+    const motivo = validarParametros(p, proveedor);
     if (motivo || this.enMarcha) return;
     // Marked at once: a second click on Run while the server answers does nothing (a double click could pay two runs).
     this.enMarcha = true;
@@ -885,7 +943,8 @@ export class VentanaAceStep {
     const margen = this.cargada ? (this.cargada.receta.entrega?.margen ?? 0) : (this.fuente?.margen ?? 0);
     const receta = {
       modulo: "ace-step",
-      parametros: parametrosParaEnviar(p),
+      proveedor,
+      parametros: parametrosParaEnviar(p, proveedor),
       fuente: { descripcion },
       entrega: { inicioCompas, compases, margen },
     };
@@ -899,7 +958,8 @@ export class VentanaAceStep {
         method: "POST",
         headers: { "Content-Type": "application/json", ...cabeceraDeProyecto(carpeta) },
         body: JSON.stringify({
-          script: "generar_audio.py",
+          proveedor,
+          script: motor.script,
           nombre: p.nombre,
           receta,
           entradas: p.audio && !p.silencio ? [p.audio] : [],
@@ -924,14 +984,14 @@ export class VentanaAceStep {
     this.editados = {};
     this.fuente = null;
     this.v.nombre = "";
-    this.a.avisos.info(`ACE-Step: ${p.tarea} with ${p.modelo}, “${p.nombre}”${descripcion ? ` · ${descripcion}` : ""}.`);
+    this.a.avisos.info(`ACE-Step: ${p.tarea} with ${p.modelo}${propio ? ` on the own server (${motor.nombre})` : ""}, “${p.nombre}”${descripcion ? ` · ${descripcion}` : ""}.`);
     this.gpu.fijarTarea(`ACE-Step “${p.nombre}”: starting…`, () => control.abort());
     try {
       const resultado = await this.leerFlujo(cuerpo, p.nombre);
-      if (resultado) await this.entregar(resultado, p, carpeta, inicioCompas, compases);
+      if (resultado) await this.entregar(resultado, p, carpeta, inicioCompas, compases, propio);
     } catch (error) {
       if (control.signal.aborted) {
-        this.a.avisos.info(`ACE-Step “${p.nombre}” cancelled: no track was added. The GPU stays on until you press Off.`);
+        this.a.avisos.info(`ACE-Step “${p.nombre}” cancelled: no track was added.${propio ? "" : " The GPU stays on until you press Off."}`);
       } else {
         this.a.avisos.error(`ACE-Step “${p.nombre}”: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -967,7 +1027,7 @@ export class VentanaAceStep {
     return resultado;
   }
 
-  private async entregar(r: ResultadoRun, p: Parametros, carpeta: string, inicioCompas: number, compases: number | null): Promise<void> {
+  private async entregar(r: ResultadoRun, p: Parametros, carpeta: string, inicioCompas: number, compases: number | null, propio: boolean): Promise<void> {
     const leido = leerResultado(r.salida);
     if (!r.ok || !leido) {
       const causa = r.por_timeout ? "the time limit cut the run off" : (r.errores.trim().split("\n").slice(-4).join(" ") || `exit ${r.codigo}`);
@@ -975,7 +1035,7 @@ export class VentanaAceStep {
       return;
     }
     if (r.traida_fallo) {
-      this.a.avisos.error(`ACE-Step “${p.nombre}” finished, but ${r.traida_fallo}. Nothing to regenerate: the files are on the instance until it is shut down.`);
+      this.a.avisos.error(`ACE-Step “${p.nombre}” finished, but ${r.traida_fallo}. Nothing to regenerate: the files are on ${propio ? "the server" : "the instance until it is shut down"}.`);
       return;
     }
     // A cover or a repaint repeats its source, so it comes in muted, like the takes after the first.
@@ -991,10 +1051,11 @@ export class VentanaAceStep {
     const tiempos = leido.tiempos;
     this.a.avisos.info(
       `ACE-Step: ${tomas.map((t) => t.nombre).join(", ")} in. ${semillas ? `Seed ${semillas}. ` : ""}` +
-        `Generation ${tiempos.generate_s ?? "?"} s, VRAM peak ${tiempos.vram_peak_gb ?? "?"} GB, whole run ${Math.round(r.ms / 1000)} s (${r.nota}). ` +
+        `Generation ${tiempos.generate_s ?? "?"} s, ${propio ? "" : `VRAM peak ${tiempos.vram_peak_gb ?? "?"} GB, `}whole run ${Math.round(r.ms / 1000)} s (${r.nota}). ` +
         `Recipe: generado/${p.nombre}.lineage.json. Nobody has heard it yet.`,
     );
-    const version = avisoDeToma(p.nombre, linaje?.generator?.commit);
+    // The pinned commit is upstream's Python: acestep.cpp has its own, which the lineage keeps.
+    const version = propio ? null : avisoDeToma(p.nombre, linaje?.generator?.commit);
     if (version) this.a.avisos.error(version);
   }
 

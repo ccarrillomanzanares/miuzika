@@ -81,3 +81,10 @@ test("the report as text: every group, its counts, the reasons as written, and n
   assert.doesNotMatch(texto, /best|recommend/i);
   assert.equal(informe([], ""), "0 rated take(s) in the archive; 0 rating(s) on 0 take(s) since the last read.");
 });
+
+test("bug 61: a take whose rating was taken back is not a rated take, but taking it back is news", () => {
+  const retirada: FichaInforme = { ...toma({ run: "d", puesto: 1, pidio: null, gusta: null, t: "2026-11-27T09:00:00.000Z" }) };
+  const texto = informe([...FICHAS, retirada], "2026-11-26T09:00:00.000Z");
+  assert.match(texto, /^7 rated take\(s\) in the archive; 1 rating\(s\) on 1 take\(s\) since the last read/);
+  assert.match(texto, /== ace-step · base · text2music — 4 take\(s\)/);
+});
