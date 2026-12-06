@@ -373,3 +373,12 @@ on a test server on 5181 with a test project; "read": in the code only):
 Left as they are, seen by the same review and minor: a line break inside a prompt splits its row in the report's
 "by text" table; the Analyze tools are installed without pinned versions and are not in NOTICE.md; a tool that
 printed `NaN` would lose that value.
+
+## Found 2-Dec (making the own server's thread count a setting)
+
+- **69. A take made with acestep.cpp recorded the machine's CPU count as the threads it used** (`hardware.cpu_threads`
+  in its lineage): 16 on the own server, while acestep.cpp ran on 8 (its own rule is half of what the machine shows,
+  read in `src/backend.h` at ed53caf, and its log says "CPU threads: 8"). The number was the machine's, not the run's.
+- **69.** The lineage now keeps the machine's count apart (`cpu_count`) and, as `cpu_threads`, what acestep.cpp's own log
+  says it used for each binary; Stable Audio on a CPU records torch's thread count. Unit test of the log reading; read on
+  the server's runs of that night.

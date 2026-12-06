@@ -120,7 +120,11 @@ def generar(receta, bootstrap_s):
         args["inpaint_mask_start_seconds"] = [float(a) for a, _ in regiones]
         args["inpaint_mask_end_seconds"] = [float(b) for _, b in regiones]
     con_gpu = torch.cuda.is_available()
-    maquina = torch.cuda.get_device_name(0) if con_gpu else f"cpu ({os.cpu_count()} threads)"
+    # Settings → Own server → Threads (2-Dec): torch takes every CPU by default; the machine may be shared.
+    pedidos = os.environ.get("MIUZIKA_HILOS", "")
+    if not con_gpu and pedidos.isdigit() and int(pedidos) > 0:
+        torch.set_num_threads(int(pedidos))
+    maquina = torch.cuda.get_device_name(0) if con_gpu else f"cpu ({torch.get_num_threads()} of {os.cpu_count()} threads)"
     log(f"GPU: {maquina} · {p['modelo']} · {tarea} · seed {semilla} · model ready in {carga_s:.1f} s")
     if con_gpu:
         torch.cuda.reset_peak_memory_stats()

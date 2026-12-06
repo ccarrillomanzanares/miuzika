@@ -46,10 +46,17 @@ interface Toma {
 
 type Filtro = "todas" | "sin" | Nivel;
 
+/** Reuse prompt (1-Dec): a take's text back in its module's form. Which modules can, and the opening, belong to the caller. */
+interface Reutilizar {
+  puede(modulo: string): boolean;
+  deToma(toma: { fichero: string; linaje: string; modulo: string }): Promise<void>;
+}
+
 export class Valoraciones {
   private readonly sesion: Sesion;
   private readonly avisos: Avisos;
   private readonly repintarCabeceras: () => void;
+  private readonly reutilizar: Reutilizar | null;
   /** The folder the ratings in memory belong to. */
   private slug: string | null = null;
   private mapa: Record<string, Valoracion> = {};
@@ -62,7 +69,8 @@ export class Valoraciones {
   /** Reading, deleting, or the delete question on screen. */
   private ocupada = false;
 
-  constructor(d: { sesion: Sesion; avisos: Avisos; repintarCabeceras: () => void }) {
+  constructor(d: { sesion: Sesion; avisos: Avisos; repintarCabeceras: () => void; reutilizar?: Reutilizar }) {
+    this.reutilizar = d.reutilizar ?? null;
     this.sesion = d.sesion;
     this.avisos = d.avisos;
     this.repintarCabeceras = d.repintarCabeceras;
@@ -290,6 +298,9 @@ export class Valoraciones {
         this.pintarTomas();
       } else if (el.closest("[data-borrar-si]")) {
         void this.borrar();
+      } else if (el.closest("[data-reusar]")) {
+        const toma = this.tomas.find((t) => t.fichero === el.closest<HTMLElement>("[data-reusar]")!.dataset.reusar);
+        if (toma?.linaje) void this.reutilizar?.deToma({ fichero: toma.fichero, linaje: toma.linaje.linaje, modulo: toma.linaje.modulo });
       } else {
         const marca = el.closest<HTMLElement>("[data-valorar]");
         if (marca?.dataset.valorar) this.abrirPanel({ titulo: "Rate this take", ficheros: [marca.dataset.valorar], ancla: marca, casa: dialogo });
@@ -368,6 +379,9 @@ export class Valoraciones {
         const enUso = usos[t.fichero];
         const l = t.linaje;
         const hecha = l ? [l.modulo, l.modelo, l.tarea, l.semilla !== null ? `seed ${l.semilla}` : ""].filter(Boolean).join(" · ") : "—";
+        const reusar = l && this.reutilizar?.puede(l.modulo)
+          ? ` <button type="button" class="tomas-reusar" data-reusar="${esc(t.fichero)}" title="Open ${esc(l.modulo)} with this take's text already in the form. Nothing runs until you send it">Reuse prompt</button>`
+          : "";
         const titulo = `Did what I asked: ${dicho(v?.pidio ?? null)} · I like it: ${dicho(v?.gusta ?? null)}. Click to rate`;
         return (
           `<tr>` +
@@ -377,6 +391,7 @@ export class Valoraciones {
           `<td class="tomas-porque" title="${esc(v?.porque ?? "")}">${esc(v?.porque ?? "")}</td>` +
           `<td>${esc(hecha)}</td>` +
           `<td class="tomas-texto" title="${esc(l?.texto ?? "")}">${esc(l?.texto ?? "")}</td>` +
+          `<td>${reusar}</td>` +
           `<td class="num">${duracion(t.segundos)}</td>` +
           `<td class="num">${tamano(t.bytes)}</td>` +
           `<td>${enUso ? esc(enUso.join(", ")) : "—"}</td>` +
@@ -386,7 +401,7 @@ export class Valoraciones {
       .join("");
     lista.innerHTML =
       `<table><thead><tr><th><input type="checkbox" data-todas title="Tick every file shown that no track plays"></th>` +
-      `<th>File (♪ = exported song)</th><th>Rating</th><th>Why</th><th>Made with</th><th>Text</th><th>Length</th><th>Size</th><th>Tracks</th></tr></thead><tbody>${filas}</tbody></table>`;
+      `<th>File (♪ = exported song)</th><th>Rating</th><th>Why</th><th>Made with</th><th>Text</th><th></th><th>Length</th><th>Size</th><th>Tracks</th></tr></thead><tbody>${filas}</tbody></table>`;
   }
 
   /** The question, in the place of the list: which files go and how much they are. */

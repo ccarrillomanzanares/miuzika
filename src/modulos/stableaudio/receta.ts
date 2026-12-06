@@ -153,12 +153,32 @@ export interface Descripcion {
   bpm: number | null;
 }
 
+/** A text that already names its tempo ("92 BPM") gets no BPM added. */
+export function llevaBpm(texto: string): boolean {
+  return /\b\d+(\.\d+)?\s*BPM\b/i.test(texto);
+}
+
 /** The prompt as it travels: the kind's tags, genre and instrument tags, the description, the BPM. Shown whole on Review. */
 export function componerPrompt(d: Descripcion): string {
   const cabeza = [prefijoDe(d.tipo), etiquetas("Genre", d.generos), etiquetas("Instruments", d.instrumentos)].filter(Boolean).join(", ");
   let texto = [cabeza, d.texto.trim()].filter(Boolean).join(". ");
-  if (d.bpm !== null && !/\b\d+(\.\d+)?\s*BPM\b/i.test(texto)) texto += `${texto ? ", " : ""}${d.bpm} BPM`;
+  if (d.bpm !== null && !llevaBpm(texto)) texto += `${texto ? ", " : ""}${d.bpm} BPM`;
   return texto;
+}
+
+/**
+ * Reuse prompt (requested 1-Dec): the text one take was made with, whole, as the model read it. The lineage keeps only
+ * that line (tags, description and BPM already joined), not the form's fields, so it goes back as free text. A take of
+ * a run with variations has its own line under `outputs`; else the run's common prompt. Null: no text kept.
+ */
+export function promptDeLinaje(linaje: unknown, fichero: string): string | null {
+  const objeto = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+  const l = objeto(linaje);
+  const nombre = fichero.split("/").pop();
+  const salida = (Array.isArray(l.outputs) ? l.outputs : []).map(objeto).find((o) => o.file === nombre);
+  if (typeof salida?.prompt === "string") return salida.prompt;
+  const comun = objeto(objeto(l.recipe).parametros).prompt;
+  return typeof comun === "string" ? comun : null;
 }
 
 /** The prompt of each take: the common one, plus that take's line if there are variations. */

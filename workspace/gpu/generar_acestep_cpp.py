@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -74,6 +75,13 @@ def correr(cmd, registro):
         cola = Path(registro).read_text(encoding="utf-8", errors="replace").strip().split("\n")[-12:]
         sys.exit(f"{Path(cmd[0]).name} ended with exit {codigo}:\n" + "\n".join(cola))
     return round(time.time() - t0, 1)
+
+
+def hilos_del_registro(texto):
+    """The threads each binary says it used: its "[Load] ... (CPU threads: N)" lines. Bug 69, 2-Dec: the lineage kept
+    the machine's CPU count (16) while acestep.cpp ran on 8, half of it, by its own rule (src/backend.h at ed53caf).
+    A build patched to read ACE_THREADS says the number it took in the same line."""
+    return sorted({int(n) for n in re.findall(r"CPU threads: (\d+)", texto)})
 
 
 def sha256_de(ruta):
@@ -174,7 +182,8 @@ def main():
         base = trabajo / "peticion.json"
         base.write_text(json.dumps(peticion, ensure_ascii=False, indent=2), encoding="utf-8")
         hilos = os.cpu_count() or 0
-        log(f"CPU: {hilos} threads · {tarea} with {dit.name}" + (f" and {lm.name}" if lm else ", no LM") + f" · seed {semilla} · {tomas} take(s)")
+        pedidos = os.environ.get("ACE_THREADS", "")
+        log(f"CPU: {hilos} threads" + (f", {pedidos} asked (Settings)" if pedidos else "") + f" · {tarea} with {dit.name}" + (f" and {lm.name}" if lm else ", no LM") + f" · seed {semilla} · {tomas} take(s)")
         enriquecidas = [base]
         if con_lm:
             tiempos["lm_s"] = correr([lm_bin, "--models", modelos, "--request", base], registro)
@@ -186,6 +195,8 @@ def main():
         if fuente:
             cmd += ["--src-audio", os.path.abspath(p["audio"])]
         tiempos["synth_s"] = correr(cmd, registro)
+        usados = hilos_del_registro(registro.read_text(encoding="utf-8", errors="replace"))
+        log(f"threads used, as acestep.cpp says: {', '.join(map(str, usados)) or 'not said'}")
         # One number for the windows that print it: what the generation took, LM included.
         tiempos["generate_s"] = round(tiempos.get("lm_s", 0) + tiempos["synth_s"], 1)
 
@@ -231,7 +242,10 @@ def main():
             # Each take's request as it reached the synthesis, without the audio codes (thousands of numbers).
             "requests": planes,
             "outputs": ficheros,
-            "hardware": {"gpu": "cpu", "cpu_threads": hilos},
+            "hardware": {
+                "gpu": "cpu", "cpu_count": hilos, "cpu_threads": usados[0] if len(usados) == 1 else (usados or None),
+                "threads_asked": int(pedidos) if pedidos.isdigit() else None,
+            },
             "timings": tiempos,
             "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }

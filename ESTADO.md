@@ -1,4 +1,4 @@
-# STATUS — 29-Nov-2026
+# STATUS — 2-Dec-2026
 
 ## START HERE
 
@@ -20,6 +20,67 @@ measured and heard: the verdicts.
   with effects or sends take the budget first.
 - **A project cannot be longer than 512 bars**: a file longer than that at the project's tempo (17 minutes at 120 BPM) is refused
   on import with "lengthBars: Integer between 1 and 512".
+
+**2-Dec: threads on the own server (requested 1-Dec: acestep.cpp used 8 of its 16 CPUs; could it use 14, and the
+other modules there too; done at night, unattended).**
+- **Why 8:** acestep.cpp at ed53caf fixes its CPU threads at half of what the machine shows (`backend_cpu_n_threads` in
+  `src/backend.h`: it assumes two hardware threads per core), with no flag or variable. The server shows 16 cores with
+  one thread each, so it took 8. Stable Audio (torch) already took all 16; Analyze's libraries take their defaults.
+- **Changed on the server, in the acestep.cpp folder only:** `src/backend.h` now reads `ACE_THREADS` (a whole number
+  wins; anything else keeps the half rule), and `ace-lm` and `ace-synth` were rebuilt with the existing build settings
+  (only those two targets, 22 s). The previous binaries are beside them as `*.antes-hilos` (also `ace-server`,
+  `ace-understand` and `libacestep-core.a`). **Undo:** `git checkout src/backend.h`, then copy each `*.antes-hilos` back
+  over its name. A future update of acestep.cpp drops the patch; without it the setting is ignored and 8 are used.
+- **The app:** Settings → Own server → Advanced → **Threads** (empty = each program's own; 1 to 256; anything else is
+  refused by its label). It travels with every run there as `ACE_THREADS` (acestep.cpp) and `MIUZIKA_HILOS` (Stable
+  Audio's script calls `torch.set_num_threads` with it when it runs on a CPU). **Left empty in the real settings.**
+  Analyze is not tied to it: it has its own server setting and route, and its tools take all the CPUs by default.
+- **Bug 69, fixed:** a take's lineage recorded the machine's CPU count as the threads it used (16 while 8 ran). Now it
+  keeps `cpu_count`, `threads_asked`, and `cpu_threads` as acestep.cpp's own log says; Stable Audio's says "cpu (14 of
+  16 threads)".
+- **Measured (not heard)**, ACE-Step turbo + 4B LM, text2music, 30 s with lyrics, seed 4242, through the app's script on
+  the server, two runs per value, run in a row (8, 12, 14, 16, then again). Seconds, run 1 / run 2:
+
+  | threads | LM | synthesis | whole |
+  |---|---|---|---|
+  | 8 | 58.8 / 40.9 | 61.0 / 54.2 | 119.8 / 95.2 |
+  | 12 | 48.1 / 33.9 | 49.8 / 40.9 | 97.9 / 74.8 |
+  | 14 | 51.0 / 44.0 | 46.6 / 40.6 | 97.6 / 84.6 |
+  | 16 | 54.4 / 38.3 | 40.9 / 35.8 | 95.3 / 74.1 |
+
+  Also at 8: the old binary 142.2 s (LM 71.7) and the patched one with no setting 102.9 s; at 14 through the edited
+  script, 78.5 s. **The synthesis scales with the threads** (mean 57.6 s at 8, 43.6 at 14, 38.4 at 16: about a quarter
+  less at 14). **The LM does not show it:** 33.9 to 71.7 s with no order by threads (its decoding is likely bound by
+  memory, and other work on the machine moved it; the second round was faster for every value). N = 2 per value on a
+  shared machine: hints, not a ranking.
+- **The audio is the same file byte for byte** at 8, 12, 14 and 16 threads and from the old binary (one sha256 for all
+  ten takes): the number of threads changes the time, not the take.
+- Stable Audio small-music on the server with 14 asked: 10 s generated in 6.1 s, the lineage says 14 of 16. One run, not
+  compared against 16.
+- **Left there:** `~/miuzika-gpu/trabajo/bench-hilos-20261202/` (64 MB: the twelve takes, their lineages and logs,
+  the benchmark scripts). Not removed.
+
+**1-Dec: Reuse prompt (requested: select a track and reuse its prompt).** Decided on the way: only with the module that
+made the take (reusing a text across modules was talked through and dropped as too much: a text does not mean the same
+to two models, and Stable Audio keeps only its composed line), and the window is left open for the person to send;
+nothing runs by itself.
+- With one audio track selected, **Reuse prompt** in the selection bar (beside To MIDI), and the same button on each row
+  of Takes whose module takes a text. It opens that module's window with the take's text in the form, byte for byte, as
+  its lineage keeps it: ACE-Step the caption and lyrics, MuLaCover the style and lyrics, Stable Audio its prompt. The
+  rest of the form stays as it was; Repeat in ACE-Step is still the way to bring a whole recipe back.
+- **Stable Audio's text comes back as free text**: its lineage keeps the line the model read (tags, description and BPM
+  already joined), not the fields, so Kind is set to Free text and Genres and Instruments are emptied, and Review shows
+  that same line again. A text that names no tempo gets none added (BPM is emptied). A take of a run with variations
+  brings its own line.
+- A track that plays several takes with a text asks which one. A track with no text to reuse (imported or recorded
+  audio, Demucs stems) says why in the Log, which opens. The button is not greyed out beforehand: whether a take has a
+  recipe is read from disk on the click.
+- Each module reads its own lineage in its own folder (`promptDeLinaje` in its `receta.ts`, `ModuloConPrompt` in
+  `anfitrion.ts`); `web/src/reutilizar-prompt.ts` only finds the take and hands it over. A private module can offer it too.
+- Measured headless on the test server with a synthetic project (one lineage per module, texts with leading spaces,
+  `<`, `&`, quotes and blank lines): every field equal to the lineage's text byte for byte, Stable Audio's Review
+  carrying the line unchanged, the list for a track with two takes, the three reasons in the Log, the button on the
+  right rows of Takes and Takes still open underneath; no page errors. 322 unit tests, typecheck. **Not used by hand yet.**
 
 **29-Nov: a module asks where it runs (requested: ACE-Step should ask on which provider it runs; then Stable Audio too).**
 Reported first: ACE-Step had run the day before on a server of the user's own, with no GPU, through acestep.cpp (a C++
@@ -64,6 +125,11 @@ used then. Decided: reached by ssh, used the same way as the rented GPU, reusing
   the Python ones, and how small-music sounds on CPU, is for the ear. Not run there: sft, a take without the LM,
   cover-nofsq, more than one take per run, Stable Audio's other tasks and its other small models, Cancel, and a song
   longer than 30 s (the estimate on Review is proportional to the 30 s measured, not measured).
+- **Heard 30-Nov, the first take made on the own server (rated in the app, read 1-Dec): FAIL on both axes.** ACE-Step
+  through acestep.cpp, sft (Q8) + the 4B LM, text2music, 165 s, one take (`pruebas/generado/rage.wav`). The song is
+  intelligible, but it is a pop-rock song where a furious industrial one was asked: not what was asked at all. One
+  take: it says the style missed, as ACE-Step's Python takes did before; it does not say how the Q8 models sound
+  beside the Python ones.
 - On the server that day, on request: four leftovers of the hand tests removed from the acestep.cpp folder (about 1 MB;
   the 11 GB of build and models are all used), acestep.cpp rebuilt on that machine, Stable Audio 3's environment
   installed, and Analyze installed again (the server is a new one: its folder was gone). `instalar.sh` now also works

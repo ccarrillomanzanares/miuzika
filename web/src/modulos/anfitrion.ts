@@ -62,6 +62,21 @@ export interface Anfitrion {
   abrirAjustes(): Promise<void>;
 }
 
+/** A take whose text goes back to its module's form: its file as the project names it, and its lineage file as read. */
+export interface TomaReutilizada {
+  fichero: string;
+  linaje: unknown;
+}
+
+/**
+ * A module whose takes carry a text (requested 1-Dec: select a track and reuse its prompt). It opens its own window with
+ * the text of that take in the form, byte for byte, and runs nothing: the person sends it through Review. Only the module
+ * that made a take reads its lineage (decided: the same module, since a text does not mean the same to two models).
+ */
+export interface ModuloConPrompt {
+  reutilizarPrompt(toma: TomaReutilizada): Promise<void>;
+}
+
 /**
  * A module kept outside git: `web/src/privado/<name>/ventana.ts` exporting `crearModulo`, with its routes in
  * `server/privado/<name>/servidor.ts` exporting `rutas`. Requested 24-Nov: a module tied to a personal account that the
@@ -73,6 +88,8 @@ export interface ModuloPrivado {
   etiqueta: string;
   titulo: string;
   abrir(): Promise<void>;
+  /** See `ModuloConPrompt`; left out by a module whose takes carry no text. */
+  reutilizarPrompt?(toma: TomaReutilizada): Promise<void>;
 }
 export type CrearModuloPrivado = (d: { anfitrion: Anfitrion; gpu: BarraGpu }) => ModuloPrivado;
 

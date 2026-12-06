@@ -68,6 +68,17 @@ export function validarParametros(p: Parametros): string | null {
   return null;
 }
 
+/**
+ * Reuse prompt (requested 1-Dec): the style and lyrics a take was made with, as its lineage's recipe keeps them, to go
+ * back into the form byte for byte. Null: this lineage has no style.
+ */
+export function promptDeLinaje(linaje: unknown): { estilo: string; letra: string } | null {
+  const objeto = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+  const parametros = objeto(objeto(objeto(linaje).recipe).parametros);
+  if (typeof parametros.estilo !== "string") return null;
+  return { estilo: parametros.estilo, letra: typeof parametros.letra === "string" ? parametros.letra : "" };
+}
+
 /** The files that travel with the run. */
 export function entradasDe(p: Parametros): string[] {
   return (p.tipo === "audio" ? [p.audio] : [p.melodia, p.acordes, p.bateria]).filter((x): x is string => !!x);

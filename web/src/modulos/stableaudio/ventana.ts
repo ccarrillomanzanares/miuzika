@@ -8,7 +8,7 @@
 
 import {
   CAMBIOS, LICENCIA, MODELOS, POR_DEFECTO, POR_DEFECTO_BASE, SA3_COMMIT, SAMPLERS_BASE, TIPOS, avisos, componerPrompt,
-  infoModelo, leerCompases, leerResultado, parametrosParaEnviar, promptsPorToma, regionesDeCompases, validarParametros,
+  infoModelo, leerCompases, leerResultado, llevaBpm, parametrosParaEnviar, promptDeLinaje, promptsPorToma, regionesDeCompases, validarParametros,
   type Modelo, type Parametros, type Tarea, type Tipo,
 } from "../../../../src/modulos/stableaudio/receta.ts";
 import { nombreDeArchivo } from "../../../../src/modulos/ace-step/receta.ts";
@@ -16,7 +16,7 @@ import { beatsPerBar } from "../../../../src/core/types.ts";
 import { carpetaDeProyecto } from "../../../../src/core/project.ts";
 import { segundosPorTiempo } from "../../../../src/core/tiempo.ts";
 import type { BarraGpu } from "../../gpu-barra.ts";
-import type { Anfitrion } from "../anfitrion.ts";
+import type { Anfitrion, TomaReutilizada } from "../anfitrion.ts";
 import { areaDeTexto, causaDeFallo, iniciarEnGpu, esc, fila, numero, prepararAudio, seguirEnGpu } from "../comun.ts";
 
 type Fuente = "pistas" | "archivo";
@@ -110,6 +110,23 @@ export class VentanaStableAudio {
     await this.gpu.refrescar();
     this.pintar();
     this.dialogo.showModal();
+  }
+
+  /**
+   * Reuse prompt (requested 1-Dec): the text an earlier take was made with, in the form. Its lineage keeps the line the
+   * model read, not the fields it was composed from, so it comes back as free text with no tags; a text that names no
+   * tempo had none, and gets none added. What Review then shows is that line again. Nothing else comes back, nothing runs.
+   */
+  async reutilizarPrompt(toma: TomaReutilizada): Promise<void> {
+    const texto = promptDeLinaje(toma.linaje, toma.fichero);
+    if (texto === null) {
+      this.a.avisos.error(`Reuse prompt: the recipe of ${toma.fichero} keeps no text.`);
+      return;
+    }
+    await this.abrir();
+    Object.assign(this.v, { tipo: "libre", generos: "", instrumentos: "", descripcion: texto });
+    if (!llevaBpm(texto)) this.v.bpm = "";
+    this.pintar();
   }
 
   private segundosPorCompas(): number {

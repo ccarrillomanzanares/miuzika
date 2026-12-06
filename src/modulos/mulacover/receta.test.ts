@@ -57,3 +57,10 @@ test("the script's RESULT line is read; anything else is not a result", () => {
   assert.equal(leerResultado("Traceback ..."), null);
   assert.equal(leerResultado('[x] RESULT {"midi": []}'), null);
 });
+
+test("the style and lyrics of a take go back as its lineage keeps them", async () => {
+  const { promptDeLinaje } = await import("./receta.ts");
+  assert.deepEqual(promptDeLinaje({ recipe: { parametros: { estilo: "industrial, harsh ", letra: "[Verse]\nla\n" } } }), { estilo: "industrial, harsh ", letra: "[Verse]\nla\n" });
+  assert.equal(promptDeLinaje({ recipe: { parametros: { prompt: "not ours" } } }), null);
+  assert.equal(promptDeLinaje("x"), null);
+});

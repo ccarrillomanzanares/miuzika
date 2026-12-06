@@ -1520,6 +1520,30 @@ small.ace-pasado {
   text-overflow: ellipsis;
   color: var(--muted);
 }
+.tomas-lista .tomas-reusar {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+/* Reuse prompt: which of a track's takes. */
+.reutilizar-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.reutilizar-lista button {
+  text-align: left;
+  font-size: 12px;
+}
+.reutilizar-lista small {
+  display: block;
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
 /* On the head it sits on the "audio" line: among the buttons it squeezed the track's name (seen headless). */
 .track-meta .val {
   height: 15px;

@@ -4,10 +4,10 @@
  * what the script reads, the licence (non-commercial) and the cost notice, before anything is spent.
  */
 
-import { ESTILO_EJEMPLO, LETRA_EJEMPLO, LICENCIA, MULACOVER_COMMIT, POR_DEFECTO, entradasDe, leerResultado, parametrosParaEnviar, validarParametros, type Parametros } from "../../../../src/modulos/mulacover/receta.ts";
+import { ESTILO_EJEMPLO, LETRA_EJEMPLO, LICENCIA, MULACOVER_COMMIT, POR_DEFECTO, entradasDe, leerResultado, parametrosParaEnviar, promptDeLinaje, validarParametros, type Parametros } from "../../../../src/modulos/mulacover/receta.ts";
 import { nombreDeArchivo } from "../../../../src/modulos/ace-step/receta.ts";
 import type { BarraGpu } from "../../gpu-barra.ts";
-import type { Anfitrion } from "../anfitrion.ts";
+import type { Anfitrion, TomaReutilizada } from "../anfitrion.ts";
 import { areaDeTexto, causaDeFallo, iniciarEnGpu, esc, fila, numero, prepararAudio, seguirEnGpu, subirMidi } from "../comun.ts";
 
 type Fuente = "pistas" | "archivo" | "midi";
@@ -58,6 +58,21 @@ export class VentanaMulaCover {
     await this.gpu.refrescar();
     this.pintar();
     this.dialogo.showModal();
+  }
+
+  /**
+   * Reuse prompt (requested 1-Dec): the style and lyrics of an earlier take in the form, as its lineage keeps them.
+   * The source and the rest of the form stay as they are, and nothing runs.
+   */
+  async reutilizarPrompt(toma: TomaReutilizada): Promise<void> {
+    const texto = promptDeLinaje(toma.linaje);
+    if (!texto) {
+      this.a.avisos.error(`Reuse prompt: the recipe of ${toma.fichero} keeps no style.`);
+      return;
+    }
+    this.v.estilo = texto.estilo;
+    this.v.letra = texto.letra;
+    await this.abrir();
   }
 
   private parametros(): Parametros {

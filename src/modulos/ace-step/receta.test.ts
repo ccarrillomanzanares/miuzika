@@ -177,3 +177,14 @@ test("the own server's estimate bills nothing and grows with length, steps and g
   assert.equal(Math.round(sft.segundos), 20 + 86 + 400 + 27);
   assert.notEqual(estimar(cancion(), gpu, 0).coste, null);
 });
+
+test("the caption and lyrics of a take go back as its lineage keeps them", async () => {
+  const { promptDeLinaje } = await import("./receta.ts");
+  const letra = "[Verse]\n  two  spaces\n";
+  assert.deepEqual(promptDeLinaje({ recipe: { parametros: { prompt: " dark, raw ", letra } }, inputs: { prompt: "other", lyrics: "other" } }), { prompt: " dark, raw ", letra });
+  // A lineage from before the recipe was kept.
+  assert.deepEqual(promptDeLinaje({ inputs: { prompt: "old one", lyrics: "la la" } }), { prompt: "old one", letra: "la la" });
+  assert.deepEqual(promptDeLinaje({ recipe: { parametros: { prompt: "no lyrics" } } }), { prompt: "no lyrics", letra: "" });
+  assert.equal(promptDeLinaje({ recipe: { parametros: { modelo: "htdemucs_ft" } } }), null);
+  assert.equal(promptDeLinaje(null), null);
+});

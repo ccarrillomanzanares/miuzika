@@ -17,6 +17,7 @@ import {
   nombreDeArchivo,
   nombreLibre,
   parametrosParaEnviar,
+  promptDeLinaje,
   validarParametros,
   valoresDeModelo,
   type Parametros,
@@ -29,7 +30,7 @@ import { segundosPorTiempo, ultimoCompasDeClips } from "../../../../src/core/tie
 import { metadatosWav, rutaEnProyecto } from "../../audio-store.ts";
 import { cabeceraDeProyecto, subirAudio } from "../../proyecto-disco.ts";
 import type { BarraGpu } from "../../gpu-barra.ts";
-import type { Anfitrion } from "../anfitrion.ts";
+import type { Anfitrion, TomaReutilizada } from "../anfitrion.ts";
 
 type Pestana = "song" | "track" | "transform";
 
@@ -199,6 +200,26 @@ export class VentanaAceStep {
     this.dialogo.showModal();
     // Not awaited: a slow GitHub must not hold the window closed.
     void this.comprobarVersion();
+  }
+
+  /**
+   * Reuse prompt (requested 1-Dec): the caption and lyrics of an earlier take in the form, as its lineage keeps them.
+   * Nothing else of that take comes back (Repeat is for the whole recipe) and nothing runs.
+   */
+  async reutilizarPrompt(toma: TomaReutilizada): Promise<void> {
+    const texto = promptDeLinaje(toma.linaje);
+    if (!texto) {
+      this.a.avisos.error(`Reuse prompt: the recipe of ${toma.fichero} keeps no caption.`);
+      return;
+    }
+    this.v.prompt = texto.prompt;
+    this.v.letra = texto.letra;
+    // A caption changed on an earlier Review would be shown over this one.
+    this.editados = {};
+    this.cargada = null;
+    this.vista = "form";
+    this.mensaje = "";
+    await this.abrir();
   }
 
   private async comprobarVersion(): Promise<void> {

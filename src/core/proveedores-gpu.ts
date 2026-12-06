@@ -52,6 +52,16 @@ export const PROVEEDORES_GPU: readonly ProveedorGpuInfo[] = [
     campos: [
       { clave: "host", variableEnv: "SERVIDOR_SSH_HOST", etiqueta: "SSH host", ayuda: "As ssh takes it: a name from your ssh config, or user@host. The key is ssh's own business." },
       { clave: "acestep", variableEnv: "SERVIDOR_ACESTEP", etiqueta: "acestep.cpp folder", porDefecto: "ace-step/acestep.cpp", avanzado: true, ayuda: "Under the home folder of that machine." },
+      {
+        clave: "hilos",
+        variableEnv: "SERVIDOR_HILOS",
+        etiqueta: "Threads",
+        porDefecto: "each program's own",
+        avanzado: true,
+        ayuda:
+          "CPU threads a run may use, 1 to 256. Empty: acestep.cpp takes half of what the machine shows, Stable Audio all of them. " +
+          "acestep.cpp only honours it with a build that reads ACE_THREADS. Other things running on that machine share the rest.",
+      },
     ],
   },
 ];

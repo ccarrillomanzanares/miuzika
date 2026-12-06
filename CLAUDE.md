@@ -85,6 +85,8 @@ importing anything that is not a PCM WAV) and the GeneralUser GS `.sf2` in `work
   `server/valoraciones-archivo.ts` — the archive outside the projects, `workspace/valoraciones/` (git-ignored): one record per rated
   take by the hash of its audio, with its lineage and licence, and a copy of the audio when it is liked PASS or So-so.
   `MIUZIKA_ARCHIVO=<folder>` points a test server elsewhere, so a test never writes among the real records.
+- `web/src/reutilizar-prompt.ts`, `src/core/reutilizar.ts` — Reuse prompt: a take's text back in the form of the module that made
+  it (the selection bar and Takes). Each module reads its own lineage (`promptDeLinaje` in its `receta.ts`); nothing runs from there.
 - `web/src/modulos/analisis/`, `server/api/analisis.ts`, `src/modulos/analisis/`, `workspace/herramientas/analisis/` — Analyze: Essentia
   and Audiobox Aesthetics on a server reached by ssh (host kept in `.miuzika/proveedores.json`, never in the repo), results in the
   project's `analisis.json` and the archive record. Describes and flags; decides nothing.

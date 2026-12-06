@@ -95,6 +95,10 @@ export class Seleccion {
     const unaDeAudio = elegidas.length === 1 && elegidas[0]!.kind === "audio";
     aMidi.hidden = !unaDeAudio;
     aMidi.disabled = !enabled || !unaDeAudio;
+    // Reuse prompt (1-Dec): the same track. Whether its take has a text is read from disk on the click, and said then.
+    const reusar = $<HTMLButtonElement>("sel-reusar");
+    reusar.hidden = !unaDeAudio;
+    reusar.disabled = !enabled || !unaDeAudio;
   }
 
   /** The selected tracks' ids, in the timeline's order of selection. */

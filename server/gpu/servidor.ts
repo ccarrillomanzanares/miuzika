@@ -18,6 +18,11 @@ export interface ConfigServidor {
   host: string;
   /** Where acestep.cpp is on that machine, relative to its home. */
   acestep: string;
+  /**
+   * CPU threads a run may use; null = each program's own. Requested 2-Dec: acestep.cpp at ed53caf takes half of what
+   * the machine shows (`backend_cpu_n_threads`, src/backend.h), 8 on a 16-vCPU server with one thread per core.
+   */
+  hilos?: number | null;
 }
 
 /** Under the remote home: the replicated workspace (`trabajo/`) and what the scripts install (`generadores/`). */
@@ -35,14 +40,34 @@ const SCRIPTS = new Set(["generar_acestep_cpp.py", "generar_stableaudio.py"]);
 const hostValido = (host: string): boolean => /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,99}$/.test(host);
 const carpetaValida = (carpeta: string): boolean => /^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$/.test(carpeta) && !carpeta.split("/").includes("..");
 
+/** Empty = each program's own; else a whole number, since it goes into the command line of every run. */
+function hilosDe(texto: string): number | null | undefined {
+  if (texto === "") return null;
+  if (!/^\d{1,3}$/.test(texto)) return undefined;
+  const n = Number(texto);
+  return n >= 1 && n <= 256 ? n : undefined;
+}
+
 export function configServidorDesdeEnv(env: Record<string, string>): { cfg: ConfigServidor | null; faltan: string[] } {
   const host = (env.SERVIDOR_SSH_HOST ?? "").trim();
   const acestep = (env.SERVIDOR_ACESTEP ?? "ace-step/acestep.cpp").trim().replace(/^~\//, "").replace(/\/+$/, "");
+  const hilos = hilosDe((env.SERVIDOR_HILOS ?? "").trim());
   const faltan: string[] = [];
   if (!host) faltan.push("SERVIDOR_SSH_HOST");
   else if (!hostValido(host)) faltan.push("SERVIDOR_SSH_HOST (an ssh name: an alias of ~/.ssh/config, or user@host)");
   if (!carpetaValida(acestep)) faltan.push("SERVIDOR_ACESTEP (a plain folder path under the home folder)");
-  return faltan.length > 0 ? { cfg: null, faltan } : { cfg: { host, acestep }, faltan: [] };
+  if (hilos === undefined) faltan.push("SERVIDOR_HILOS (a whole number from 1 to 256, or empty)");
+  return faltan.length > 0 ? { cfg: null, faltan } : { cfg: { host, acestep, hilos: hilos ?? null }, faltan: [] };
+}
+
+/**
+ * What every run there gets in its environment. ACE_THREADS is read by acestep.cpp's `backend_cpu_n_threads` once
+ * patched to (an upstream build ignores it and keeps half the CPUs); MIUZIKA_HILOS by our Python scripts.
+ */
+export function entornoServidor(cfg: ConfigServidor): Record<string, string> {
+  const entorno: Record<string, string> = { MIUZIKA_ACESTEP_CPP: `~/${cfg.acestep}`, MIUZIKA_GENERADORES: `~/${REMOTO}/generadores` };
+  if (cfg.hilos) Object.assign(entorno, { ACE_THREADS: String(cfg.hilos), MIUZIKA_HILOS: String(cfg.hilos) });
+  return entorno;
 }
 
 export function proveedorServidor(cfg: ConfigServidor): ProveedorGpu {
@@ -104,7 +129,7 @@ export function proveedorServidor(cfg: ConfigServidor): ProveedorGpu {
       ejecutarEnMaquina(
         destino,
         { id: cfg.host, ip: cfg.host, nota: "own server" },
-        { ...p, entorno: { ...p.entorno, MIUZIKA_ACESTEP_CPP: `~/${cfg.acestep}`, MIUZIKA_GENERADORES: `~/${REMOTO}/generadores` } },
+        { ...p, entorno: { ...p.entorno, ...entornoServidor(cfg) } },
       ),
   };
 }

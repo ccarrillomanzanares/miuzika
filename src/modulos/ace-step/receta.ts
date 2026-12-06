@@ -258,6 +258,22 @@ export function validarParametros(p: Parametros, proveedor?: string): string | n
   return null;
 }
 
+/**
+ * Reuse prompt (requested 1-Dec): the caption and lyrics a take was made with, as its lineage keeps them, to go back
+ * into the form byte for byte. The recipe first (what the form sent); a lineage older than the recipe has them under
+ * `inputs`. Null: this lineage has no caption.
+ */
+export function promptDeLinaje(linaje: unknown): { prompt: string; letra: string } | null {
+  const objeto = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+  const l = objeto(linaje);
+  const parametros = objeto(objeto(l.recipe).parametros);
+  const entradas = objeto(l.inputs);
+  const prompt = typeof parametros.prompt === "string" ? parametros.prompt : entradas.prompt;
+  if (typeof prompt !== "string") return null;
+  const letra = typeof parametros.letra === "string" ? parametros.letra : entradas.lyrics;
+  return { prompt, letra: typeof letra === "string" ? letra : "" };
+}
+
 /** The file the script reads. Only what applies to the task travels, each value as it is. */
 export function parametrosParaEnviar(p: Parametros, proveedor?: string): Record<string, unknown> {
   const sin = motorDe(proveedor).sinCampos;

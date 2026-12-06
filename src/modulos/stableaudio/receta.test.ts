@@ -136,3 +136,23 @@ test("the GPU script installs the version the window shows", () => {
   const script = readFileSync(new URL("../../../workspace/gpu/generar_stableaudio.py", import.meta.url), "utf8");
   assert.match(script, new RegExp(`^COMMIT = "${SA3_COMMIT}"$`, "m"));
 });
+
+test("the text of one take goes back whole: its own line in a run with variations, else the common prompt", async () => {
+  const { promptDeLinaje, componerPrompt, llevaBpm } = await import("./receta.ts");
+  const linaje = {
+    recipe: { parametros: { prompt: "Genre: Industrial. harsh drums, 92 BPM" } },
+    outputs: [
+      { file: "x-1.wav", prompt: "Genre: Industrial. harsh drums, 92 BPM. with a lead" },
+      { file: "x-2.wav", prompt: "Genre: Industrial. harsh drums, 92 BPM. with a hook" },
+    ],
+  };
+  assert.equal(promptDeLinaje(linaje, "generado/x-2.wav"), "Genre: Industrial. harsh drums, 92 BPM. with a hook");
+  assert.equal(promptDeLinaje({ recipe: linaje.recipe, outputs: [{ file: "x-1.wav" }] }, "generado/x-1.wav"), "Genre: Industrial. harsh drums, 92 BPM");
+  assert.equal(promptDeLinaje({ outputs: [{ file: "x-1.wav" }] }, "generado/x-1.wav"), null);
+  // As free text it composes to itself: nothing before it, and no second BPM.
+  const texto = promptDeLinaje(linaje, "generado/x-1.wav")!;
+  assert.equal(componerPrompt({ tipo: "libre", generos: "", instrumentos: "", texto, bpm: 120 }), texto);
+  assert.equal(llevaBpm(texto), true);
+  assert.equal(llevaBpm("a door slams"), false);
+  assert.equal(componerPrompt({ tipo: "libre", generos: "", instrumentos: "", texto: "a door slams", bpm: null }), "a door slams");
+});

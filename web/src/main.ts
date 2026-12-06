@@ -21,7 +21,7 @@ import { carpetaDeProyecto, createProject, projectStats } from "../../src/core/p
 import { applyOps, type Op } from "../../src/core/ops.ts";
 import { audioAssets, liberarAssetsNoUsados, sincronizarDuraciones } from "./audio-store.ts";
 import { BarraGpu } from "./gpu-barra.ts";
-import { crearAnfitrion, type CrearModuloPrivado } from "./modulos/anfitrion.ts";
+import { crearAnfitrion, type CrearModuloPrivado, type ModuloConPrompt } from "./modulos/anfitrion.ts";
 import { VentanaAceStep } from "./modulos/ace-step/ventana.ts";
 import { VentanaMulaCover } from "./modulos/mulacover/ventana.ts";
 import { VentanaDemucs } from "./modulos/demucs/ventana.ts";
@@ -39,6 +39,7 @@ import { VentanaAjustes } from "./ajustes.ts";
 import { crearAvisos } from "./avisos.ts";
 import { crearNota } from "./nota.ts";
 import { Valoraciones } from "./valoraciones.ts";
+import { ReutilizarPrompt } from "./reutilizar-prompt.ts";
 import { crearDetectorDoble } from "./doble-pulsacion.ts";
 import { vigilarVersion } from "./build.ts";
 import { initDialogoProyectos } from "./dialogo-proyectos.ts";
@@ -219,7 +220,7 @@ const gpu = new BarraGpu({
 const ajustes = new VentanaAjustes(gpu);
 $("ajustes").addEventListener("click", () => void ajustes.abrir());
 const anfitrion = crearAnfitrion({ sesion, avisos, renderizarFuente: exportador.renderizarFuente, abrirAjustes: () => ajustes.abrir() });
-const modulos: Record<string, { abrir(): Promise<void> }> = {
+const modulos: Record<string, { abrir(): Promise<void> } & Partial<ModuloConPrompt>> = {
   "ace-step": new VentanaAceStep(anfitrion, gpu),
   mulacover: new VentanaMulaCover(anfitrion, gpu),
   demucs: new VentanaDemucs(anfitrion, gpu),
@@ -254,6 +255,13 @@ $("modulos").addEventListener("click", (event) => {
   if (!id) return;
   $<HTMLDetailsElement>("modulos").open = false;
   void modulos[id]?.abrir();
+});
+
+// Reuse prompt (1-Dec): the selected audio track's take, back in the form of the module that made it.
+const reutilizar = new ReutilizarPrompt({ sesion, avisos, modulo: (id) => modulos[id] });
+$("sel-reusar").addEventListener("click", () => {
+  const id = seleccion.pistasElegidas()[0];
+  if (id) void reutilizar.dePista(id);
 });
 
 bpmGlobal.addEventListener("change", () => {
@@ -354,7 +362,7 @@ panelEfectos = new PanelEfectos({
 timeline.onEditEffects = (trackId) => panelEfectos?.abrir(trackId);
 
 // Ratings of takes (25-Nov): the mark on an audio track's head, and the Takes window.
-valoraciones = new Valoraciones({ sesion, avisos, repintarCabeceras: () => timeline.refresh() });
+valoraciones = new Valoraciones({ sesion, avisos, repintarCabeceras: () => timeline.refresh(), reutilizar });
 timeline.marcaDePista = (project, track) => valoraciones?.marca(project, track) ?? "";
 timeline.onRate = (trackId, ancla) => valoraciones?.abrirDePista(trackId, ancla);
 $("tomas").addEventListener("click", () => void valoraciones?.abrirTomas());
